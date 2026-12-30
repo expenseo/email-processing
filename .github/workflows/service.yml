@@ -24,4 +24,6 @@ jobs:
           node-version: 26
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
+      # The tests start the Worker, which serves the built app.
+      - run: pnpm build
       - run: pnpm test

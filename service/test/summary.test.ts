@@ -75,6 +75,10 @@ describe("silence", () => {
 });
 
 describe("alerts", () => {
+  it("asks once for the type of each card, only while it is unknown", () => {
+    const rows = [tx("2027-01-05", 10, { method: "card" }), tx("2027-01-06", 10, { method: "card" }), tx("2027-01-08", 10, { method: "card", last4: "9876" }), tx("2027-01-07", 10)];
+    expect(alertsOf(state({ transactions: rows })).map((alert) => alert.key)).toEqual(["card:9876", "card:1234"]);
+  });
   it("names the purchase that went over the limit", () => {
     const over = tx("2027-01-17", 84_000, { category: "Restaurantes", name: "Asadero" });
     const alerts = alertsOf(state({ transactions: [tx("2027-01-18", 28_500, { category: "Restaurantes" }), over, tx("2027-01-02", 324_300, { category: "Restaurantes" })] }));

@@ -130,7 +130,7 @@ export function goalMonth(today: string, remaining: number, monthly: number): st
 
 export interface Alert {
   key: string;
-  kind: "over" | "near" | "payment" | "category";
+  kind: "over" | "near" | "payment" | "category" | "card";
   /** When it became true, to tell new alerts apart. */
   at: string;
   amount: number;
@@ -172,7 +172,12 @@ export function alertsOf(state: State): Alert[] {
   for (const row of uncategorized) {
     alerts.push({ key: `category:${row.id}`, kind: "category", at: row.createdAt, amount: row.amount, transaction: row });
   }
-  const order = { over: 0, near: 1, payment: 2, category: 3 };
+  // The bank does not say whether a card is credit or debit, so it is asked once.
+  const unknown = new Map(rows.filter((row) => row.method === "card" && row.last4).map((row) => [row.last4, row]));
+  for (const [last4, row] of unknown) {
+    alerts.push({ key: `card:${last4}`, kind: "card", at: row.createdAt, amount: row.amount, transaction: row });
+  }
+  const order = { over: 0, near: 1, payment: 2, card: 3, category: 4 };
   return alerts.sort((a, b) => order[a.kind] - order[b.kind] || b.at.localeCompare(a.at));
 }
 

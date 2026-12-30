@@ -1,8 +1,14 @@
 # Servicio de Expenseo
 
-Recibe los avisos del banco, los guarda y extrae cada transacción. Es un solo
-Cloudflare Worker con una base de datos D1. La versión de prueba está desplegada y
-por ahora solo recibe correos: `POST /v1/notices` funciona únicamente en local.
+Recibe los avisos del banco, extrae cada transacción y muestra la app web
+instalable. Es un solo Cloudflare Worker con una base de datos D1.
+
+| Carpeta | Contenido |
+| --- | --- |
+| `src/` | Worker: correo, avisos, API de la app e ingreso |
+| `web/` | App (Preact y Vite), que se compila en `dist/` |
+| `shared/` | Fechas, formato y cuentas del presupuesto, iguales en ambos lados |
+| `migrations/` | Esquema de la base de datos |
 
 - **Correo:** cada usuario tiene una dirección privada y reenvía ahí los correos
   del banco desde cualquier proveedor que lo permita.
@@ -28,18 +34,45 @@ inventados. Falta ver un retiro con tarjeta, una notificación de la app y una c
 moneda: hasta entonces quedan como `unrecognized`.
 
 BBVA no dice si la tarjeta es de crédito o débito, así que la compra se guarda
-con `instrument = 'card'`. La app tendrá que preguntar el tipo de cada tarjeta.
+con `instrument = 'card'` y la app pregunta el tipo una vez por tarjeta. Mientras
+tanto cuenta como débito.
+
+## Cómo cuenta la app
+
+- El presupuesto es la suma de los límites por categoría.
+- Una compra con crédito cuenta el día de la compra. Pagar la tarjeta no la suma
+  otra vez.
+- Retiros e ingresos no cuentan como gasto.
+- Marcar un pago fijo crea un gasto. Cuando llega el aviso del banco, lo reemplaza.
+- Lo que se aparta para una meta se descuenta de lo que queda libre.
+- Si el banco lleva callado más de lo habitual para esa persona, Inicio lo avisa.
+
+## Ingreso
+
+Solo se entra con invitación y passkey; no hay contraseñas. El enlace sirve una vez
+y vence en 24 horas. También sirve para volver a entrar si se pierden los
+dispositivos.
+
+```sh
+pnpm invite https://app.example.com   # muestra el enlace una sola vez
+pnpm wrangler d1 execute expenseo --local --file .invite.sql
+```
 
 ## Probar en local
 
 ```sh
 pnpm install
+pnpm build
 pnpm test
 pnpm wrangler d1 migrations apply expenseo --local
 pnpm provision mail.example.com   # muestra la dirección y la clave una sola vez
 pnpm wrangler d1 execute expenseo --local --file .provision.sql
 pnpm dev
 ```
+
+`pnpm dev` compila la app y la sirve en http://localhost:8787. Las pruebas también
+necesitan `dist/`: ejecuta `pnpm build` una vez antes de `pnpm test`. Con
+`pnpm dev:web` la app se recarga sola mientras la editas.
 
 Enviar una notificación de prueba:
 
@@ -57,5 +90,26 @@ un mismo aviso enviado dos veces.
 `needs_review` vale 1 si falta la fecha o si el remitente no está verificado. Un
 correo se considera verificado cuando Cloudflare confirma la firma DKIM del
 banco. Los SMS y las notificaciones siempre quedan para revisión.
+
+## Desplegar
+
+```sh
+pnpm wrangler d1 migrations apply expenseo --remote
+pnpm release --domain app.example.com
+```
+
+Pasa siempre `--domain`: el dominio no se guarda aquí porque el repositorio es
+público. El despliegue también abre `POST /v1/notices` en ese dominio, protegido
+con la clave de cada dispositivo.
+
+Las notificaciones al celular son opcionales. Se activan con un secreto
+`VAPID_JWK`, una clave privada P-256 en formato JWK:
+
+```sh
+node -e 'crypto.subtle.generateKey({name:"ECDSA",namedCurve:"P-256"},true,["sign"]).then(k=>crypto.subtle.exportKey("jwk",k.privateKey)).then(k=>console.log(JSON.stringify(k)))' \
+  | pnpm wrangler secret put VAPID_JWK
+```
+
+Si la clave cambia, cada persona tiene que activar las notificaciones otra vez.
 
 El repositorio es público: no subas avisos reales, direcciones ni claves.
