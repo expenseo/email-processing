@@ -1,10 +1,12 @@
 import { type ComponentChildren, render } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import "./app.css";
+import "./motion.css";
 import { addMonths, daysIn, firstDay, localDay, monthOf } from "../../shared/dates";
 import { CATEGORIES, type State } from "../../shared/types";
 import { Icon, type IconName } from "./icons";
-import { Link, navigate, usePath } from "./router";
+import { Pill } from "./motion";
+import { arrival, Link, navigate, usePath } from "./router";
 import { Account, lastNotice } from "./screens/Account";
 import { AddExpense } from "./screens/AddExpense";
 import { Alerts } from "./screens/Alerts";
@@ -105,14 +107,14 @@ function App() {
 function Shell({ path, wide, section, state, children }: { path: string; wide: boolean; section: boolean; state?: State; children: ComponentChildren }) {
   const active = (href: string) => (href === "/" ? path === "/" : path.startsWith(href));
   const savings = path.startsWith("/ahorro") && "savings";
-  // Moving between sections or months fades the page in; editing one does not.
-  const main = <main key={path.startsWith("/conectar") ? "conectar" : path} class="in">{wide && path !== "/" && path !== "/ahorro" ? <div class="page">{children}</div> : children}</main>;
+  const main = <Main key={path.startsWith("/conectar") ? "conectar" : path}>{wide && path !== "/" && path !== "/ahorro" ? <div class="page">{children}</div> : children}</Main>;
   if (!wide) {
     return (
       <div class={joinClass("ex phone", savings)}>
         {main}
         {section && (
           <nav class="nav" aria-label="Secciones">
+            <Pill value={path} />
             {SECTIONS.map(({ href, name, icon }) => <Link key={href} class="b" href={href} aria-current={active(href) ? "page" : undefined}><Icon name={icon} />{name}</Link>)}
           </nav>
         )}
@@ -124,6 +126,7 @@ function Shell({ path, wide, section, state, children }: { path: string; wide: b
       <aside class="g gl side">
         <div style="font-size:23px;font-weight:600;letter-spacing:-.045em;padding:0 14px">Expenseo</div>
         <nav aria-label="Secciones">
+          <Pill value={path} />
           {SECTIONS.map(({ href, name, icon }) => <Link key={href} class="b" href={href} aria-current={active(href) ? "page" : undefined}><Icon name={icon} />{name}</Link>)}
         </nav>
         {state && (
@@ -143,6 +146,16 @@ function Shell({ path, wide, section, state, children }: { path: string; wide: b
   );
 }
 
+/** Decided when the page appears: going back shows it as it was, without an entrance. */
+function Main({ children }: { children: ComponentChildren }) {
+  const [entrance] = useState(() => {
+    const from = arrival();
+    if (["first", "fade", "left", "right"].includes(from)) return "enter";
+    return "startViewTransition" in document ? (from === "pop" || from === "down" ? "back" : undefined) : "in";
+  });
+  return <main class={entrance}>{children}</main>;
+}
+
 function Offline() {
   const { refresh } = useStore();
   return (
@@ -154,6 +167,9 @@ function Offline() {
 }
 
 render(<StoreProvider><App /></StoreProvider>, document.getElementById("app")!);
+
+// Without a listener, iPhones do not show the pressed look of a button.
+document.addEventListener("touchstart", () => undefined, { passive: true });
 
 if ("serviceWorker" in navigator && import.meta.env.PROD) {
   void navigator.serviceWorker.register("/sw.js");

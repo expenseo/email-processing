@@ -169,11 +169,11 @@ a,a:hover {
 }
 .fl img:nth-child(1) {
   opacity: .62;
-  animation: fa 19s ease-in-out infinite alternate;
+  animation: fa 10s ease-in-out infinite alternate;
 }
 .fl img:nth-child(2) {
   opacity: .38;
-  animation: fb 27s ease-in-out infinite alternate;
+  animation: fb 14s ease-in-out infinite alternate;
 }
 .fl i {
   position: absolute;

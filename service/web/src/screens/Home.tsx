@@ -1,10 +1,12 @@
-import { useState } from "preact/hooks";
+import type { TargetedPointerEvent } from "preact";
+import { useRef, useState } from "preact/hooks";
 import { dayName } from "../../../shared/dates";
 import { money, shortMoney } from "../../../shared/format";
 import { goalProgress, hasNewAlerts } from "../../../shared/summary";
 import type { State } from "../../../shared/types";
 import glow from "../img/glow.webp";
 import { Icon } from "../icons";
+import { Roll } from "../motion";
 import { Link } from "../router";
 import { useStore } from "../store";
 import { Arc, joinClass, MonthPicker, Round, TransactionRow } from "../ui";
@@ -28,7 +30,7 @@ export function Home({ state, loading = false }: { state: State; loading?: boole
 
   return (
     <div class={joinClass("page", loading && "cargando")} aria-busy={loading}>
-      <section style="border-radius:0 0 40px 40px;position:relative;overflow:hidden;background:linear-gradient(180deg,var(--h1) 0%,#150D38 52%,#33237F 100%);padding-top:calc(22px + var(--top))">
+      <section class="hero" style="border-radius:0 0 40px 40px;position:relative;overflow:hidden;background:linear-gradient(180deg,var(--h1) 0%,#150D38 52%,#33237F 100%);padding-top:calc(22px + var(--top))">
         <Glow />
         <header class="between" style="padding:0 20px">
           <Round href="/cuenta" label="Tu cuenta" glass="lg">
@@ -37,13 +39,13 @@ export function Home({ state, loading = false }: { state: State; loading?: boole
           <MonthPicker month={state.month} today={state.today} onChange={setMonth} />
           <Bell state={now} />
         </header>
-        <div style="text-align:center;padding:26px 20px 0;display:flex;flex-direction:column;align-items:center;gap:9px">
+        <div class="sink" style="text-align:center;padding:26px 20px 0;display:flex;flex-direction:column;align-items:center;gap:9px">
           <h1 class="s" style="font-size:16px;font-weight:400">{data.title}</h1>
           <button
             type="button" class="b d n" onClick={() => setFull(!full)} aria-label={`${exact}, ${full ? "ver abreviado" : "ver completo"}`}
             style={`font-size:${full ? bySize(exact, [[11, 46], [10, 52]], 62) : 62}px;white-space:nowrap;text-align:center`}
           >
-            {full ? exact : shortMoney(data.hero)}
+            <Roll text={full ? exact : shortMoney(data.hero)} />
           </button>
           <div class="n">{data.detail}</div>
         </div>
@@ -108,7 +110,7 @@ const TILE = "min-height:206px;padding:22px 20px;display:flex;flex-direction:col
 export function Bell({ state, size = 46 }: { state: State | null; size?: number }) {
   const fresh = state !== null && hasNewAlerts(state);
   return (
-    <Link class="b g round" href="/avisos" aria-label={fresh ? "Avisos, hay nuevos" : "Avisos"} style={`width:${size}px;height:${size}px`}>
+    <Link class={joinClass("b g round", fresh && "fresh")} href="/avisos" aria-label={fresh ? "Avisos, hay nuevos" : "Avisos"} style={`width:${size}px;height:${size}px`}>
       <Icon name="bell" />{fresh && <span class="dot" style={size > 46 ? "top:13px;right:14px" : undefined} />}
     </Link>
   );
@@ -136,7 +138,7 @@ export function DayBar({ data, height = 34 }: { data: Data; height?: number }) {
   const { spent, pending, budget } = data.summary;
   return (
     <div class="days" role="img" style={`height:${height}px`} aria-label={`Gastado ${money(spent)}, por pagar ${money(pending)}, de ${money(budget)}`}>
-      {data.blocks.map((kind, index) => <span key={index} class={kind} />)}
+      {data.blocks.map((kind, index) => <span key={index} class={kind} style={`--i:${index}`} />)}
     </div>
   );
 }
@@ -154,16 +156,47 @@ export function Legend({ data }: { data: Data }) {
   );
 }
 
-/** Three stacked cards. Touching the front one sends it to the back. */
+/** Three stacked cards. Touching or throwing the front one sends it to the back. */
 export function CardStack({ items, front, onFront }: { items: { name: string; sub: string; amount?: string; label: string }[]; front: number; onFront: (index: number) => void }) {
+  const drag = useRef<{ x: number; at: number; time: number; speed: number; moved: boolean } | null>(null);
+  const moved = useRef(false);
+  const pull = (event: TargetedPointerEvent<HTMLButtonElement>) => {
+    const now = drag.current;
+    if (!now) return;
+    const far = event.clientX - now.x;
+    if (!now.moved && Math.abs(far) < 8) return;
+    now.moved = moved.current = true;
+    now.speed = (far - now.at) / Math.max(1, event.timeStamp - now.time);
+    now.at = far;
+    now.time = event.timeStamp;
+    event.currentTarget.style.translate = `${far}px`;
+    event.currentTarget.style.rotate = `${far / 28}deg`;
+  };
+  const drop = (event: TargetedPointerEvent<HTMLButtonElement>) => {
+    const last = drag.current;
+    drag.current = null;
+    if (!last?.moved) return;
+    const card = event.currentTarget;
+    const from = { translate: `${last.at}px`, rotate: `${last.at / 28}deg` };
+    card.style.translate = card.style.rotate = "";
+    // Where it would stop decides, so a short flick is enough.
+    if (event.type === "pointerup" && Math.abs(last.at + last.speed * 160) > 90) onFront((front + 1) % items.length);
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    card.animate([from, { translate: "0px", rotate: "0deg" }], { duration: 520, easing: "cubic-bezier(.22,1,.36,1)" });
+  };
   return (
     <div style="position:relative;height:118px">
       {items.map((item, index) => {
         const depth = (index - front + items.length) % items.length;
         return (
           <button
-            key={item.name} type="button" class="b" aria-label={item.label} onClick={() => onFront(depth ? index : (front + 1) % items.length)}
-            style={`position:absolute;left:0;right:0;bottom:0;height:86px;width:100%;box-sizing:border-box;border-radius:22px 22px 0 0;padding:15px 18px;background:var(--ng),var(--card);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);box-shadow:inset 0 1px 0 var(--rim2),inset 0 0 0 1px var(--rim);transform-origin:50% 0;transition:transform .5s cubic-bezier(.22,1,.36,1),opacity .35s;transform:translateY(${-15 * depth}px) scale(${1 - 0.07 * depth});z-index:${items.length - depth}`}
+            key={item.name} type="button" class="b" aria-label={item.label} onPointerDown={(event) => {
+              moved.current = false;
+              if (!depth) drag.current = { x: event.clientX, at: 0, time: event.timeStamp, speed: 0, moved: false };
+            }}
+            onPointerMove={pull} onPointerUp={drop} onPointerCancel={drop}
+            onClick={() => { if (!moved.current) onFront(depth ? index : (front + 1) % items.length); }}
+            style={`position:absolute;left:0;right:0;bottom:0;height:86px;width:100%;box-sizing:border-box;border-radius:22px 22px 0 0;padding:15px 18px;background:var(--ng),var(--card);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);box-shadow:inset 0 1px 0 var(--rim2),inset 0 0 0 1px var(--rim);transform-origin:50% 0;touch-action:pan-y;transition:transform .6s var(--spring),opacity .35s;transform:translateY(${-15 * depth}px) scale(${1 - 0.07 * depth});z-index:${items.length - depth}`}
           >
             <span style={`display:flex;justify-content:space-between;gap:12px;transition:opacity .3s;opacity:${depth ? 0 : 1}`}>
               <span style="min-width:0"><span class="e block" style="font-weight:550">{item.name}</span><span class="e block" style="font-size:13px">{item.sub}</span></span>
@@ -209,7 +242,7 @@ export function TodayTile({ data, style = "" }: { data: Data; style?: string }) 
         <span class="block">
           <span class="block" style="position:relative">
             <Arc part={dayBudget ? Math.min(1, spentToday / dayBudget) : 1} count={27} width={132} height={70} outer={63} inner={52} stroke={2.4} on="var(--vi)" off={0.24} label={`Hoy llevas ${amount} de ${money(dayBudget)}`} />
-            <span class="d" style={`position:absolute;left:0;right:0;bottom:-2px;display:flex;justify-content:center;white-space:nowrap;font-size:${size}px`}><span class="n">{amount}</span></span>
+            <span class="d" style={`position:absolute;left:0;right:0;bottom:-2px;display:flex;justify-content:center;white-space:nowrap;font-size:${size}px`}><span class="n"><Roll text={amount} /></span></span>
           </span>
           <span style="display:flex;justify-content:center;font-size:13px;margin-top:8px"><span class="n">de {money(dayBudget)}</span></span>
         </span>

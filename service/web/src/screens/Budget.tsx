@@ -4,6 +4,7 @@ import { money, percent } from "../../../shared/format";
 import { sum, summarize } from "../../../shared/summary";
 import { CATEGORIES, type Category, type State } from "../../../shared/types";
 import { CATEGORY_ICON, Icon } from "../icons";
+import { Roll } from "../motion";
 import { goBack, Link } from "../router";
 import { useStore } from "../store";
 import { BarChart, MoneyInput, MonthPicker, SubPage, Submit } from "../ui";
@@ -24,7 +25,7 @@ export function Budget({ state }: { state: State }) {
       <header class="head"><h1>Presupuesto</h1><MonthPicker month={state.month} today={state.today} onChange={setMonth} /></header>
       <section class="w vi" style="margin:18px 20px 0">
         <div class="s" style="font-size:14px">Gastado en {name}</div>
-        <div class="d" style="font-size:46px;margin-top:6px">{money(spent)}</div>
+        <div class="d" style="font-size:46px;margin-top:6px"><Roll text={money(spent)} /></div>
         <div style="font-size:14px;margin-top:8px">{budget ? `${percent(spent, budget)} % de ${money(budget)}` : "Aún no tienes límites"}</div>
         {budget ? (
           <>
@@ -41,7 +42,7 @@ export function Budget({ state }: { state: State }) {
               })}
             />
             <div class="between" style="margin-top:14px;padding-top:14px;border-top:1px solid var(--rim);font-weight:500">
-              <span>{chosen.name}</span><span>{chosen.limit ? `${percent(chosen.amount, chosen.limit)} % de ${money(chosen.limit)}` : "Sin límite"}</span>
+              <span key={chosen.name} class="swap">{chosen.name}</span><span key={`${chosen.name}%`} class="swap">{chosen.limit ? `${percent(chosen.amount, chosen.limit)} % de ${money(chosen.limit)}` : "Sin límite"}</span>
             </div>
           </>
         ) : current && <Link class="b lg cta second" style="margin-top:22px" href="/presupuesto/limites">Poner mis límites</Link>}
@@ -83,7 +84,7 @@ export function Limits({ state }: { state: State }) {
     <SubPage title="Límites del mes" back="/presupuesto">
       <div style="text-align:center;padding:30px 0 28px">
         <div class="s" style="font-size:16px">Tu presupuesto</div>
-        <div class="d" style={`font-size:${money(total).length > 11 ? 44 : 54}px;margin-top:10px`} aria-live="polite">{money(total)}</div>
+        <div class="d" style={`font-size:${money(total).length > 11 ? 44 : 54}px;margin-top:10px`} aria-live="polite"><Roll text={money(total)} /></div>
         <p class="s" style="margin-top:12px;font-size:14px;text-wrap:balance">Es la suma de tus límites. Rige desde {monthName(state.month)} hasta que los cambies.</p>
       </div>
       <div class="g fields">

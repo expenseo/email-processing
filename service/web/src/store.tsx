@@ -1,7 +1,7 @@
 import { createContext, type ComponentChildren } from "preact";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { monthOf } from "../../shared/dates";
-import type { State } from "../../shared/types";
+import type { State, Transaction } from "../../shared/types";
 
 export class ApiError extends Error {
   constructor(readonly status: number) {
@@ -30,6 +30,8 @@ interface Store {
   setMonth(month: string): void;
   /** State of any month; asks for it the first time. */
   of(month: string): State | null;
+  /** A movement already on this device, to show it before asking for its notice. */
+  find(id: string): Transaction | null;
   refresh(): Promise<void>;
   /** Saves a change and shows its result. Says so and returns null when it fails. */
   save<T = unknown>(method: string, path: string, body?: unknown): Promise<T | null>;
@@ -119,6 +121,7 @@ export function StoreProvider({ children }: { children: ComponentChildren }) {
       if (!states[wanted]) queueMicrotask(() => void load(wanted));
       return states[wanted] ?? null;
     },
+    find: (id) => Object.values(states).flatMap((state) => state.transactions).find((row) => row.id === id) ?? null,
     refresh, save, say,
     signedOut: () => {
       setStates({});
@@ -129,7 +132,7 @@ export function StoreProvider({ children }: { children: ComponentChildren }) {
   return (
     <Context.Provider value={store}>
       {children}
-      {toast && <div class="ex toast in" role="alert" style="background:#3A3550">{toast}</div>}
+      {toast && <div key={toast} class="ex toast" role="alert" style="background:#3A3550">{toast}</div>}
     </Context.Provider>
   );
 }

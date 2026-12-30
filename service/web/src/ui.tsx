@@ -5,6 +5,7 @@ import { money } from "../../shared/format";
 import { spentIn } from "../../shared/summary";
 import { CATEGORIES, type Category, type Method, type Transaction } from "../../shared/types";
 import { CATEGORY_ICON, Icon, type IconName, transactionIcon } from "./icons";
+import { Pill } from "./motion";
 import { goBack, Link } from "./router";
 
 export const METHOD_NAME: Record<Method, string> = { credit: "crédito", debit: "débito", card: "tarjeta", cash: "efectivo" };
@@ -33,6 +34,7 @@ export function SubPage({ title, back, onBack, aside, children }: { title: strin
 export function Segments<T extends string>({ label, options, value, onChange }: { label: string; options: readonly T[]; value: T; onChange: (value: T) => void }) {
   return (
     <div class="g seg" role="group" aria-label={label}>
+      <Pill value={value} />
       {options.map((option) => (
         <button key={option} type="button" class="b" aria-pressed={option === value} onClick={() => onChange(option)}>{option}</button>
       ))}
@@ -71,14 +73,14 @@ export function Submit({ text, done, disabled = false, onSubmit }: { text: strin
   const [busy, setBusy] = useState(false);
   return (
     <button
-      type="button" class="b p cta" aria-live="polite" aria-disabled={disabled || busy}
+      type="button" class={joinClass("b p cta", busy && "busy", done && "done")} aria-live="polite" aria-disabled={disabled || busy}
       onClick={async () => {
         if (disabled || busy || done) return;
         setBusy(true);
         await onSubmit().finally(() => setBusy(false));
       }}
     >
-      {done && <Icon name="check" />}{done || text}
+      <span key={done ? "done" : disabled ? "off" : "on"} class={joinClass("swap", done && "draw")}>{done && <Icon name="check" />}{done || text}</span>
     </button>
   );
 }
@@ -170,9 +172,18 @@ export function BarChart({ bars, selected, onSelect, limit }: { bars: Bar[]; sel
   return (
     <div class="bars">
       {limit !== null && <div class="limit" aria-hidden="true" style={`bottom:${30 + 160 * limit}px`} />}
-      <div style={`gap:${bars.length > 8 ? 5 : 9}px`}>
+      <div
+        style={`gap:${bars.length > 8 ? 5 : 9}px`}
+        // Sliding along the bars picks each one on the way.
+        onPointerMove={(event) => {
+          if (!event.buttons) return;
+          const box = event.currentTarget.getBoundingClientRect();
+          const index = Math.floor(((event.clientX - box.left) / box.width) * bars.length);
+          if (index !== selected && bars[index]) onSelect(index);
+        }}
+      >
         {bars.map((bar, index) => (
-          <button key={bar.key} type="button" class="b" aria-label={bar.label} aria-pressed={index === selected} onClick={() => onSelect(index)}>
+          <button key={bar.key} type="button" class={joinClass("b", Boolean(bar.over) && "over")} aria-label={bar.label} aria-pressed={index === selected} onClick={() => onSelect(index)}>
             <span
               class="bar"
               style={`height:${bar.size > 0 ? Math.max(3, 160 * bar.size) : 0}px;animation-delay:${index * 25}ms${bar.over ? `;background-image:linear-gradient(180deg,var(--mal) 0 ${(bar.over * 100).toFixed(1)}%,transparent 0),${index === selected ? "var(--bar)" : "var(--idle)"}` : ""}`}
@@ -187,20 +198,22 @@ export function BarChart({ bars, selected, onSelect, limit }: { bars: Bar[]; sel
 
 /** Half circle of marks: `part` of them, from 0 to 1, are lit. */
 export function Arc({ part, count, width, height, outer, inner, stroke, on, off, label }: { part: number; count: number; width: number; height: number; outer: number; inner: number; stroke: number; on: string; off: number; label: string }) {
-  const marks = { on: "", off: "" };
+  const lit: string[] = [];
+  let rest = "";
   const x = width / 2;
   const y = outer + 3;
   for (let index = 0; index < count; index++) {
     const angle = Math.PI * (1 - index / (count - 1));
     const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
-    marks[(index + 0.5) / count <= part ? "on" : "off"] +=
-      `M${(x + inner * cos).toFixed(1)} ${(y - inner * sin).toFixed(1)}L${(x + outer * cos).toFixed(1)} ${(y - outer * sin).toFixed(1)}`;
+    const mark = `M${(x + inner * cos).toFixed(1)} ${(y - inner * sin).toFixed(1)}L${(x + outer * cos).toFixed(1)} ${(y - outer * sin).toFixed(1)}`;
+    if ((index + 0.5) / count <= part) lit.push(mark);
+    else rest += mark;
   }
   return (
     <svg viewBox={`0 0 ${width} ${height}`} style="display:block;width:100%" role="img" aria-label={label}>
       <g fill="none" stroke-width={stroke} stroke-linecap="round">
-        <path d={marks.off || "M0 0"} stroke="var(--ink)" stroke-opacity={off} />
-        <path d={marks.on || "M0 0"} stroke={on} />
+        <path d={rest || "M0 0"} stroke="var(--ink)" stroke-opacity={off} />
+        {lit.map((mark, index) => <path key={index} class="tick" style={`--i:${index}`} d={mark} stroke={on} />)}
       </g>
     </svg>
   );

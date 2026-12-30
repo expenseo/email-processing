@@ -4,6 +4,8 @@ import { money, percent } from "../../../shared/format";
 import { dailySpending, spentIn, sum, summarize } from "../../../shared/summary";
 import type { State, Transaction } from "../../../shared/types";
 import { Icon } from "../icons";
+import { Roll } from "../motion";
+import { arrival } from "../router";
 import { call, useStore } from "../store";
 import { BarChart, Round, Segments, TransactionDays } from "../ui";
 
@@ -57,13 +59,20 @@ function rangeOf(state: State, range: Range) {
   };
 }
 
+interface Left { range: Range; picked: number | null; method: (typeof METHODS)[number]; search: string | null }
+const FRESH: Left = { range: "Semana", picked: null, method: "Todos", search: null };
+let left = FRESH;
+
 export function Expenses({ state, query }: { state: State; query: URLSearchParams }) {
   const store = useStore();
-  const [range, setRange] = useState<Range>("Semana");
-  const [picked, setPicked] = useState<number | null>(null);
+  // Coming back from a movement shows the list as it was left.
+  const [was] = useState(() => (arrival() === "pop" ? left : FRESH));
+  const [range, setRange] = useState<Range>(was.range);
+  const [picked, setPicked] = useState<number | null>(was.picked);
   const initial = METHODS.find((method) => method === query.get("medio"));
-  const [method, setMethod] = useState<(typeof METHODS)[number]>(initial ?? "Todos");
-  const [search, setSearch] = useState<string | null>(query.get("q"));
+  const [method, setMethod] = useState<(typeof METHODS)[number]>(initial ?? was.method);
+  const [search, setSearch] = useState<string | null>(query.get("q") ?? was.search);
+  left = { range, picked, method, search };
 
   const { title, parts, note, limit, limitText } = rangeOf(state, range);
   const byMonth = range === "6 meses" || range === "Año";
@@ -79,25 +88,25 @@ export function Expenses({ state, query }: { state: State; query: URLSearchParam
     (from ? row.day >= from : monthOf(row.day) === (listed ?? state.month)) &&
     (method === "Todos" || (method === "Crédito" ? row.method === "credit" : method === "Efectivo" ? row.method === "cash" : row.method === "debit" || row.method === "card")));
 
-  if (search !== null) return <Search initial={search} today={state.today} onClose={() => setSearch(null)} />;
+  if (search !== null) return <Search initial={search} today={state.today} onText={(text) => { left.search = text; }} onClose={() => setSearch(null)} />;
   return (
     <div class="page">
       <header class="head"><h1>Gastos</h1><Round icon="search" label="Buscar un movimiento" onClick={() => setSearch("")} /></header>
       <section class="w vi" style="margin:18px 20px 0">
         <Segments label="Periodo" options={RANGES} value={range} onChange={(value) => { setRange(value); setPicked(null); }} />
         <div class="s" style="font-size:14px;margin-top:20px">{title}</div>
-        <div class="d" style="font-size:46px;margin-top:6px">{money(sum(parts.map((part) => part.amount)))}</div>
+        <div class="d" style="font-size:46px;margin-top:6px"><Roll text={money(sum(parts.map((part) => part.amount)))} /></div>
         <div style="font-size:14px;margin-top:8px;min-height:1.4em">{note}</div>
         {limit > 0 && <div class="s" style="display:flex;align-items:center;gap:7px;margin-top:20px;font-size:12px;letter-spacing:0"><span class="dash" />{limitText}</div>}
         <BarChart
           key={range} selected={selected} onSelect={setPicked} limit={limit > 0 ? limit / top : null}
           bars={parts.map((part) => ({ key: part.key, tag: part.tag, label: `${part.name}, ${money(part.amount)}`, size: part.amount / top }))}
         />
-        <div class="between" style="margin-top:14px;padding-top:14px;border-top:1px solid var(--rim);font-weight:500"><span>{parts[selected]!.name}</span><span>{money(parts[selected]!.amount)}</span></div>
+        <div class="between" style="margin-top:14px;padding-top:14px;border-top:1px solid var(--rim);font-weight:500"><span key={selected} class="swap">{parts[selected]!.name}</span><span key={`${selected}$`} class="swap">{money(parts[selected]!.amount)}</span></div>
       </section>
       <section style="padding:24px 20px 0">
         <Segments label="Medio de pago" options={METHODS} value={method} onChange={setMethod} />
-        {rows.length ? <TransactionDays rows={rows} today={state.today} /> : (
+        {rows.length ? <div key={`${method}${listed ?? range}`} class="in"><TransactionDays rows={rows} today={state.today} /></div> : (
           <p class="s" style="padding:28px 0;text-align:center">{source ? "No hay movimientos aquí." : "Cargando…"}</p>
         )}
       </section>
@@ -105,7 +114,7 @@ export function Expenses({ state, query }: { state: State; query: URLSearchParam
   );
 }
 
-function Search({ initial, today, onClose }: { initial: string; today: string; onClose: () => void }) {
+function Search({ initial, today, onText, onClose }: { initial: string; today: string; onText: (text: string) => void; onClose: () => void }) {
   const [text, setText] = useState(initial);
   const [found, setFound] = useState<Transaction[] | null>(null);
   const [failed, setFailed] = useState(false);
@@ -123,13 +132,13 @@ function Search({ initial, today, onClose }: { initial: string; today: string; o
   }, [wanted]);
   const spent = spentIn(found ?? []);
   return (
-    <div class="page">
+    <div class="page in">
       <header class="head">
         <label class="g" style="flex:1;min-width:0;display:flex;align-items:center;gap:10px;height:46px;padding:0 16px;border-radius:23px">
           <Icon name="search" size={19} />
           <input
             type="search" placeholder="Comercio o categoría" aria-label="Buscar por comercio o categoría" value={text} maxLength={60} ref={(node) => { if (node && !initial) node.focus(); }}
-            onInput={(event) => setText(event.currentTarget.value)}
+            onInput={(event) => { setText(event.currentTarget.value); onText(event.currentTarget.value); }}
             style="flex:1;min-width:0;border:0;background:none;color:inherit;font:inherit;font-size:16px;outline:0"
           />
         </label>

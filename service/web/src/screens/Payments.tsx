@@ -4,9 +4,10 @@ import { money } from "../../../shared/format";
 import { type DuePayment, nextPayment, spentIn, summarize } from "../../../shared/summary";
 import type { Category, State } from "../../../shared/types";
 import { Icon } from "../icons";
+import { Roll } from "../motion";
 import { goBack, Link } from "../router";
 import { useStore } from "../store";
-import { CATEGORY_OPTIONS, DateBadge, MoneyInput, Round, SubPage, Submit, Switch } from "../ui";
+import { CATEGORY_OPTIONS, DateBadge, joinClass, MoneyInput, Round, SubPage, Submit, Switch } from "../ui";
 import { creditDue, dueText } from "./home-data";
 
 const shortDay = (day: string) => dayName(day).slice(0, 3);
@@ -24,7 +25,7 @@ export function Payments({ state }: { state: State }) {
       <section class="w na" style="margin:18px 20px 0;min-height:176px;display:flex;flex-direction:column;justify-content:space-between;gap:20px">
         <div class="t17">{!due.length ? "Tus pagos fijos" : waiting ? `Te falta pagar en ${name}` : `Ya pagaste todo lo de ${name}`}</div>
         <div>
-          <div class="d" style={`font-size:${money(pending).length > 10 ? 44 : 52}px`}>{money(pending)}</div>
+          <div class="d" style={`font-size:${money(pending).length > 10 ? 44 : 52}px`}><Roll text={money(pending)} /></div>
           <div style="margin-top:10px;text-wrap:pretty">
             {!due.length ? "Agrega el arriendo, los servicios o tus suscripciones. Se descuentan de lo que te queda libre."
               : waiting ? `${waiting} ${waiting === 1 ? "pago pendiente" : "pagos pendientes"}. Cuando llegue el aviso del banco, se marca solo.`
@@ -79,7 +80,7 @@ function OpenPayment({ item: { payment, day, mark }, today }: { item: DuePayment
           setWanted(null);
         }}
       >
-        <span style={`width:28px;height:28px;border-radius:50%;display:grid;place-items:center;transition:background-color .2s,box-shadow .2s;${paid ? "background:var(--ag);color:#04211E" : "color:transparent;box-shadow:inset 0 0 0 1.5px var(--ink2)"}`}><Icon name="check" size={17} /></span>
+        <span class={joinClass("tickbox", paid && "draw", wanted && "paid")} style={`width:28px;height:28px;border-radius:50%;display:grid;place-items:center;transition:background-color .2s,box-shadow .2s;${paid ? "background:var(--ag);color:#04211E" : "color:transparent;box-shadow:inset 0 0 0 1.5px var(--ink2)"}`}><Icon name="check" size={17} /></span>
       </button>
     </div>
   );

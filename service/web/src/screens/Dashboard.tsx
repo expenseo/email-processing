@@ -5,6 +5,7 @@ import { accumulated, goalProgress, sum } from "../../../shared/summary";
 import type { State } from "../../../shared/types";
 import dawn from "../img/dawn.jpg";
 import { CATEGORY_ICON, Icon, transactionIcon } from "../icons";
+import { Roll } from "../motion";
 import { Link } from "../router";
 import { useStore } from "../store";
 import { METHOD_NAME, MonthPicker, Segments, signed, subtitle } from "../ui";
@@ -42,14 +43,14 @@ export function Dashboard({ state }: { state: State }) {
           <section style={`${PANEL}position:relative;overflow:hidden;background:linear-gradient(180deg,#120B30,#33237F)`}>
             <Glow small />
             <h2 style="font-size:19px;font-weight:500">{data.title}</h2>
-            <div class="d" style={`font-size:${amount.length > 11 ? 40 : 54}px;margin-top:10px`}>{amount}</div>
+            <div class="d" style={`font-size:${amount.length > 11 ? 40 : 54}px;margin-top:10px`}><Roll text={amount} /></div>
             {summary.budget > 0 ? <div><div style="margin-top:22px"><DayBar data={data} height={30} /></div><div style="margin-top:10px;font-size:14px">{data.pace || data.detail}</div><Legend data={data} /></div>
               : <div style="margin-top:22px"><Link class="b lg cta second" href="/presupuesto/limites">Poner mi presupuesto</Link></div>}
           </section>
           <section class="gr" style="--card:rgba(66,22,30,.66);flex:1;border-radius:34px;overflow:hidden;display:flex;flex-direction:column;justify-content:space-between;gap:20px;padding-top:24px;background:var(--grain),linear-gradient(180deg,#170B1E,#54202F 46%,#B9592A);box-shadow:inset 0 0 0 1px var(--rim),inset 0 1px 0 var(--rim2)">
             <div style="padding:0 26px">
               <div class="between" style="gap:10px"><h2 style="font-size:19px;font-weight:500">{wallet.name}</h2><Link class="b more" style="color:inherit;white-space:nowrap" href={`/gastos?medio=${wallet.method}`} aria-label={wallet.link}>Ver compras</Link></div>
-              <div class="d" style="font-size:44px;margin-top:10px">{money(wallet.amount)}</div><div style="margin-top:8px;font-size:14px;min-height:40px;text-wrap:pretty">{wallet.detail}</div>
+              <div class="d" style="font-size:44px;margin-top:10px"><Roll text={money(wallet.amount)} /></div><div style="margin-top:8px;font-size:14px;min-height:40px;text-wrap:pretty">{wallet.detail}</div>
             </div>
             <div style="padding:0 26px"><CardStack front={front} onFront={setFront} items={items.map((item) => ({ name: item.name, sub: item.number, label: `Ver ${item.name}, ${money(item.amount)}` }))} /></div>
           </section>
@@ -144,7 +145,7 @@ function Spending({ state }: { state: State }) {
       <div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:14px">
         <div>
           <h2 style="font-size:19px;font-weight:500">{byMonth ? "Gastado en 12 meses" : `Gastado en ${name}`}</h2>
-          <div class="d" style="font-size:54px;margin-top:10px">{money(byMonth ? sum(values.map((item) => item ?? 0)) : spent)}</div>
+          <div class="d" style="font-size:54px;margin-top:10px"><Roll text={money(byMonth ? sum(values.map((item) => item ?? 0)) : spent)} /></div>
           <div style="margin-top:10px;min-height:1.4em">{byMonth ? (!budget ? "" : over ? `${over} ${over === 1 ? "mes" : "meses"} por encima del presupuesto` : "Ningún mes por encima del presupuesto") : compare(spent, previousByNow, current ? `${before} a esta altura` : before)}</div>
         </div>
         <div style="width:210px"><Segments label="Periodo" options={["Mes", "Año"]} value={range} onChange={(next) => { setRange(next); setHover(null); }} /></div>
@@ -164,10 +165,10 @@ function Spending({ state }: { state: State }) {
         >
           {budget > 0 && <div class="limit" style={`bottom:${(budget / top) * 100}%`} />}
           <div style="position:absolute;inset:0;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);align-items:end;justify-items:center">
-            {values.map((item, index) => <span key={index} style={`width:${byMonth ? 26 : 7}px;max-width:80%;border-radius:4px 4px 0 0;transition:background-color .15s;height:${item ? `${(item / top) * 100}%` : "3px"};background:${!item ? "var(--track)" : index === selected ? "var(--ink)" : "color-mix(in srgb,var(--ink) 46%,transparent)"}`} />)}
+            {values.map((item, index) => <span key={`${range}${index}`} class="column" style={`--i:${index};width:${byMonth ? 26 : 7}px;max-width:80%;border-radius:4px 4px 0 0;transition:background-color .15s;height:${item ? `${(item / top) * 100}%` : "3px"};background:${!item ? "var(--track)" : index === selected ? "var(--ink)" : "color-mix(in srgb,var(--ink) 46%,transparent)"}`} />)}
           </div>
           {!byMonth && summary.previousTotal > 0 && (
-            <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" style="position:absolute;inset:0;width:100%;height:100%;overflow:visible"><polyline points={values.map((_, index) => `${((index + 0.5) / count) * 100},${100 - (lastAt(index) / top) * 100}`).join(" ")} fill="none" stroke="#C9B8FF" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke" /></svg>
+            <svg class="wipe" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" style="position:absolute;inset:0;width:100%;height:100%;overflow:visible"><polyline points={values.map((_, index) => `${((index + 0.5) / count) * 100},${100 - (lastAt(index) / top) * 100}`).join(" ")} fill="none" stroke="#C9B8FF" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke" /></svg>
           )}
           <div style={`position:absolute;z-index:2;left:${((selected + 0.5) / count) * 100}%;bottom:${high * 100}%;transform:translate(${selected / count > 0.4 ? "-100%" : "-8%"},${high > 0.75 ? "70px" : "-14px"});width:max-content;border-radius:18px;padding:12px 16px;background:var(--ng),rgba(44,36,78,.72);backdrop-filter:var(--blur);-webkit-backdrop-filter:var(--blur);pointer-events:none;transition:left .18s cubic-bezier(.22,1,.36,1),bottom .18s cubic-bezier(.22,1,.36,1);box-shadow:var(--edge),var(--shade)`}>
             <div style="font-size:19px;font-weight:550;letter-spacing:-.03em">{money(value ?? previous)}</div><div style="font-size:13px;margin-top:2px">{tip}</div>

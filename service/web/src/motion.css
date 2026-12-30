@@ -1,0 +1,162 @@
+/* Motion. Everything a finger touches answers with --spring; pages use --glide. */
+:root { --out: cubic-bezier(.22, 1, .36, 1); --glide: cubic-bezier(.32, .72, 0, 1); --spring: cubic-bezier(.3, 1.35, .5, 1); }
+@supports (transition-timing-function: linear(0, 1)) {
+  :root { --spring: linear(0, 0.039, 0.135, 0.261, 0.397, 0.529, 0.649, 0.752, 0.838, 0.905, 0.955, 0.991, 1.015, 1.029, 1.036, 1.038, 1.037, 1.033, 1.028, 1.023, 1.018, 1.013, 1.009, 1.006, 1.004, 1.002, 1); }
+}
+
+/* Between pages. router.tsx says where the new one comes from in html[data-nav]. */
+::view-transition { pointer-events: none; background: #08070C; }
+::view-transition-old(root), ::view-transition-new(root) { mix-blend-mode: normal; animation: .42s var(--glide) both; }
+html:is([data-nav=pop], [data-nav=down])::view-transition-old(root) { z-index: 1; }
+html[data-nav=push]::view-transition-old(root) { animation-name: to-back; }
+html[data-nav=push]::view-transition-new(root) { animation-name: from-right; }
+html[data-nav=pop]::view-transition-old(root) { animation-name: to-right; }
+html[data-nav=pop]::view-transition-new(root) { animation-name: from-back; }
+/* What is written, such as a new expense, comes up as a sheet. */
+html[data-nav=up]::view-transition-old(root) { animation-name: to-under; }
+html[data-nav=up]::view-transition-new(root) { animation-name: from-bottom; animation-duration: .5s; }
+html[data-nav=down]::view-transition-old(root) { animation-name: to-bottom; animation-duration: .38s; }
+html[data-nav=down]::view-transition-new(root) { animation-name: from-under; }
+/* Sections follow the order of the menu. */
+html:is([data-nav=left], [data-nav=right])::view-transition-old(root) { z-index: 1; animation: .22s ease-out both to-side; }
+html:is([data-nav=left], [data-nav=right])::view-transition-new(root) { animation: .38s var(--out) both from-side; }
+html[data-nav=left] { --side: -36px; }
+html[data-nav=right] { --side: 36px; }
+html[data-nav=fade]::view-transition-old(root) { animation: .2s ease both fade-out; }
+html[data-nav=fade]::view-transition-new(root) { animation: .2s ease both fade-in; }
+@keyframes from-right { from { transform: translateX(100%) } }
+@keyframes to-right { to { transform: translateX(100%) } }
+@keyframes to-back { to { transform: translateX(-28%); opacity: .35 } }
+@keyframes from-back { from { transform: translateX(-28%); opacity: .35 } }
+@keyframes from-bottom { from { transform: translateY(100%); border-radius: 36px } }
+@keyframes to-bottom { to { transform: translateY(100%) } }
+@keyframes to-under { to { transform: scale(.92); opacity: .3 } }
+@keyframes from-under { from { transform: scale(.92); opacity: .3 } }
+@keyframes from-side { from { transform: translateX(var(--side)) } }
+@keyframes to-side { to { transform: translateX(calc(var(--side) * -.6)); opacity: 0 } }
+@keyframes fade-out { to { opacity: 0 } }
+@keyframes fade-in { from { opacity: 0 } }
+
+/* The menu stays above the pages, and its pill moves inside it. */
+.phone .nav { view-transition-name: nav; }
+.side { view-transition-name: side; }
+::view-transition-group(nav), ::view-transition-group(side) { z-index: 5; animation-duration: .38s; }
+::view-transition-group(nav) { border-radius: 34px; }
+/* Its glass is a rectangle that would stay behind when the menu leaves. */
+html:is([data-nav=push], [data-nav=pop], [data-nav=up], [data-nav=down])::view-transition-group(nav) { backdrop-filter: none; }
+::view-transition-old(nav):not(:only-child), ::view-transition-old(side) { display: none; }
+::view-transition-new(nav), ::view-transition-new(side) { animation: none; }
+::view-transition-old(nav):only-child { animation: .28s ease-in both nav-out; }
+::view-transition-new(nav):only-child { animation: .5s var(--spring) both nav-in; }
+@keyframes nav-out { to { transform: translateY(130%); opacity: 0 } }
+@keyframes nav-in { from { transform: translateY(130%); opacity: 0 } }
+/* The amount that was touched grows into the one of its page. */
+::view-transition-group(amount) { z-index: 6; animation: .46s var(--glide); }
+::view-transition-old(amount), ::view-transition-new(amount) { animation-duration: .2s; }
+.row .amount { line-height: 1; }
+.shared { width: fit-content; margin: 0 auto; }
+
+/* Parts of a section arrive one after another. */
+.enter > .page > :not(header, .hero), .enter .hero > :not(.fl, header, img, [aria-hidden]), .enter .bento > * { animation: rise .62s var(--out) backwards; animation-delay: calc(var(--n, 0) * 55ms + 40ms); }
+.enter > .page > :nth-child(2), .enter .hero > :nth-child(3), .enter .bento > :nth-child(2) { --n: 1; }
+.enter > .page > :nth-child(3), .enter .hero > :nth-child(4), .enter .bento > :nth-child(3) { --n: 2; }
+.enter > .page > :nth-child(4), .enter .hero > :nth-child(5), .enter .bento > :nth-child(4) { --n: 3; }
+.enter > .page > :nth-child(n+5), .enter .hero > :nth-child(n+6), .enter .bento > :nth-child(5) { --n: 4; }
+.enter .bento > :nth-child(n+6) { --n: 5; }
+@keyframes rise { from { opacity: 0; transform: translateY(26px) scale(.97) } }
+
+.pill { position: absolute; left: 0; top: 0; pointer-events: none; transition: transform .55s var(--spring), width .55s var(--spring), height .55s var(--spring); }
+.pill.still { transition: none; }
+.nav a, .side nav, .seg, .side nav a, .seg .b { position: relative; }
+.seg .pill { border-radius: 14px; background: linear-gradient(180deg, rgba(255, 255, 255, .2), rgba(255, 255, 255, .13)); box-shadow: var(--edge), 0 6px 14px -8px rgba(0, 0, 0, .7); }
+.nav .pill, .side .pill { border-radius: 28px; background: var(--lgv); box-shadow: var(--edge); }
+.side .pill { border-radius: 20px; }
+.nav a[aria-current=page], .side nav a[aria-current=page], .ex .seg .b[aria-pressed=true] { background: none; box-shadow: none; }
+.nav a svg { transition: transform .5s var(--spring); }
+.nav a[aria-current=page] svg { transform: translateY(-1px) scale(1.12); }
+.nav a, .seg .b { transition: transform .4s var(--spring), color .2s; }
+
+/* Touch: down at once, back with a spring. */
+.b { transition: transform .5s var(--spring), background-color .2s, filter .3s; }
+.b:active { transform: scale(.95); transition-duration: .09s; transition-timing-function: ease-out; }
+.b.row:active, .b.w:active { transform: scale(.975); }
+.b:is(.g, .p, .lg, .w):active { filter: brightness(1.22); }
+.round:active { transform: scale(.88); }
+.ex a, .ex button { touch-action: manipulation; }
+@media (hover: hover) { .b.w { transition: transform .5s var(--spring), translate .4s var(--out), filter .3s; } .b.w:hover { translate: 0 -4px; } }
+
+/* Numbers roll digit by digit. */
+.roll { display: inline-block; white-space: nowrap; }
+.dig { position: relative; display: inline-block; clip-path: inset(-.08em -.05em); }
+.dig > i { visibility: hidden; font-style: normal; }
+.dig > b { position: absolute; left: 0; top: 0; font-weight: inherit; transform: translateY(calc(var(--d) * -10%)); transition: transform .75s var(--spring); transition-delay: calc(var(--i) * 28ms); }
+.dig > b > span { display: block; }
+.enter .dig > b { animation: roll .95s var(--spring) backwards; animation-delay: calc(var(--i) * 45ms + 80ms); }
+@keyframes roll { from { transform: translateY(calc((var(--d) - 5) * -10%)); opacity: 0 } 30% { opacity: 1 } }
+.swap { display: inline-flex; align-items: center; gap: 9px; animation: swap .34s var(--out); }
+@keyframes swap { from { opacity: 0; transform: translateY(7px); filter: blur(4px) } }
+
+/* Charts draw themselves. */
+.bars .bar { animation: grow .8s var(--spring) backwards; }
+.bars .bar::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: var(--bar); opacity: 0; transition: opacity .3s; }
+.bars .b[aria-pressed=true] .bar { background: var(--idle); }
+.bars .b[aria-pressed=true] .bar::after { opacity: 1; }
+.bars .b.over .bar::after { display: none; }
+.bars .b { transition: none; }
+.bars .b:active { transform: none; filter: none; }
+.bars .bar { transition: height .5s var(--spring), scale .4s var(--spring); transform-origin: bottom; }
+.bars .b[aria-pressed=true] .bar { scale: 1.06 1; }
+.bars > div { touch-action: pan-y; }
+.limit { transform-origin: left; animation: widen .9s var(--out) .15s backwards; }
+.column { transform-origin: bottom; animation: grow .7s var(--spring) backwards; animation-delay: calc(var(--i) * 14ms + 150ms); }
+.wipe { animation: wipe 1.1s var(--out) .3s backwards; }
+@keyframes wipe { from { clip-path: inset(-10% 100% -10% 0) } to { clip-path: inset(-10% -2% -10% 0) } }
+.days span { transition: background-color .4s; transition-delay: calc(var(--i) * 9ms); animation: block .5s var(--spring) backwards; animation-delay: calc(var(--i) * 16ms + 120ms); }
+@keyframes block { from { opacity: 0; transform: scaleY(.2) } }
+.hbar > span { transition: width .7s var(--out); animation: widen .9s var(--out) .25s backwards; }
+.tick { animation: tick .35s ease-out backwards; animation-delay: calc(var(--i) * 18ms + 260ms); }
+@keyframes tick { from { stroke-opacity: 0 } }
+
+.back :is(.bar, .limit, .tick, .column, .wipe, .days span, .hbar > span) { animation: none; }
+
+/* Answers to what was done. */
+.switch > span > span { transition: transform .45s var(--spring), width .2s var(--out); }
+.switch:active > span > span { width: 31px; }
+.switch[aria-checked=true]:active > span > span { transform: translateX(17px); }
+.chips .b[aria-pressed=true] svg { animation: pop .5s var(--spring); }
+.dot { animation: pop .6s var(--spring) .7s backwards; }
+.fresh svg { transform-origin: 50% 10%; animation: ring 1s ease-in-out .9s; }
+.draw path { stroke-dasharray: 24; animation: draw .38s var(--out) .1s backwards; }
+.done { animation: pop .5s var(--spring); }
+.tickbox { position: relative; }
+.tickbox::after { content: ""; position: absolute; inset: 0; border-radius: 50%; box-shadow: 0 0 0 2px var(--ag); opacity: 0; }
+.tickbox.paid { animation: pop .5s var(--spring); }
+.tickbox.paid::after { animation: burst .6s var(--out); }
+@keyframes pop { from { transform: scale(.55) } }
+@keyframes ring { 20% { transform: rotate(14deg) } 40% { transform: rotate(-11deg) } 60% { transform: rotate(7deg) } 80% { transform: rotate(-3deg) } }
+@keyframes draw { from { stroke-dashoffset: 24 } }
+@keyframes burst { from { opacity: .9 } to { opacity: 0; transform: scale(1.9) } }
+.busy .swap { animation: breathe .8s ease-in-out .3s infinite alternate; }
+@keyframes breathe { to { opacity: .45 } }
+.toast { animation: toast 4s linear both; }
+@keyframes toast {
+  0% { opacity: 0; translate: 0 40px; scale: .92; animation-timing-function: cubic-bezier(.3, 1.35, .5, 1) }
+  10%, 94% { opacity: 1; translate: 0; scale: 1 }
+  100% { opacity: 0; translate: 0 16px; scale: .97 }
+}
+
+/* Depth while scrolling, run by the browser without any script. */
+@media (prefers-reduced-motion: no-preference) { @supports (animation-timeline: view()) {
+  .page .row:not(.row .row) { animation: reveal linear both; animation-timeline: view(); animation-range: entry 0% cover 11%; }
+  .sink { animation: sink linear both !important; animation-timeline: scroll(root) !important; animation-range: 0 420px !important; }
+  .drift { animation: drift linear both; animation-timeline: scroll(root); animation-range: 0 640px; }
+} }
+@keyframes reveal { from { opacity: .15; translate: 0 26px; scale: .94 } }
+@keyframes sink { to { opacity: .2; translate: 0 64px; scale: .9 } }
+@keyframes drift { to { translate: 0 110px; scale: 1.06 } }
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*) { animation: none !important; }
+  ::view-transition-old(*), ::view-transition-new(*) { animation: .18s ease both fade-in !important; }
+  ::view-transition-old(*) { animation-name: fade-out !important; }
+}

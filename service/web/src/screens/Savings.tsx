@@ -5,6 +5,7 @@ import { goalMonth, goalProgress, sum, summarize } from "../../../shared/summary
 import { GOAL_ICONS, type Goal, type GoalIcon, type State } from "../../../shared/types";
 import { GOAL_ICON_NAMES, Icon } from "../icons";
 import lake from "../img/lake.jpg";
+import { Roll } from "../motion";
 import { goBack, Link, navigate } from "../router";
 import { call, useStore } from "../store";
 import { Arc, Chips, MoneyInput, Round, SubPage, Submit } from "../ui";
@@ -26,8 +27,8 @@ export function Savings({ state }: { state: State }) {
   const reached = main && goalMonth(state.today, remaining, pace);
   return (
     <div class="page">
-      <section style="position:relative;height:640px;overflow:hidden;border-radius:var(--hero-r, 0 0 40px 40px);color:#F4FBFA;background:var(--fade)">
-        <img src={lake} alt="" style="position:absolute;left:0;top:-70px;width:100%;height:844px;object-fit:cover" />
+      <section class="hero" style="position:relative;height:640px;overflow:hidden;border-radius:var(--hero-r, 0 0 40px 40px);color:#F4FBFA;background:var(--fade)">
+        <img class="drift" src={lake} alt="" style="position:absolute;left:0;top:-70px;width:100%;height:844px;object-fit:cover" />
         <div aria-hidden="true" style="position:absolute;inset:0;background:linear-gradient(180deg,rgba(4,20,26,.45) 0,rgba(4,20,26,0) 22%,rgba(4,20,26,0) 34%,rgba(5,18,24,.72) 58%,var(--fade) 94%)" />
         <header class="head" style="position:relative"><h1>Ahorro</h1><Round icon="plus" label="Crear una meta" href="/ahorro/nueva" glass="lg" /></header>
         <div style="position:absolute;left:0;right:0;bottom:26px;text-align:center;padding:0 24px">
@@ -37,7 +38,7 @@ export function Savings({ state }: { state: State }) {
                 <Arc part={main.saved / main.target} count={49} width={342} height={172} outer={163} inner={146} stroke={3} on="#fff" off={0.3} label={`Llevas el ${percent(main.saved, main.target)} % de la meta`} />
                 <div style="position:absolute;left:0;right:0;bottom:6px">
                   <Link class="b e block" href={`/ahorro/${main.id}`} style="font-size:17px;font-weight:500;text-align:center;padding:10px 40px 0">{main.name}</Link>
-                  <div class="d" style={`font-size:${money(main.saved).length > 11 ? 36 : 45}px;margin-top:10px`}>{money(main.saved)}</div>
+                  <div class="d" style={`font-size:${money(main.saved).length > 11 ? 36 : 45}px;margin-top:10px`}><Roll text={money(main.saved)} /></div>
                 </div>
               </div>
               <div style="margin-top:12px">{percent(main.saved, main.target)} % de {money(main.target)}</div>

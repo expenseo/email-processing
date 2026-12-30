@@ -31,15 +31,19 @@ function excerpt(notice: string): string {
 }
 
 export function Expense({ id }: { id: string }) {
-  const { save, say } = useStore();
-  const [found, setFound] = useState<{ transaction: Transaction; notice: string | null } | null>(null);
+  const { save, say, find } = useStore();
+  // The notice arrives later; the rest is already known.
+  const [found, setFound] = useState<{ transaction: Transaction; notice: string | null } | null>(() => {
+    const transaction = find(id);
+    return transaction && { transaction, notice: null };
+  });
   const [missing, setMissing] = useState(false);
-  const [category, setCategory] = useState<Category | null>(null);
+  const [category, setCategory] = useState<Category | null>(found?.transaction.category ?? null);
   const [always, setAlways] = useState(true);
   const [done, setDone] = useState<string | null>(null);
   const load = () => call<NonNullable<typeof found>>("GET", `transactions/${id}`).then((result) => {
     setFound(result);
-    setCategory(result.transaction.category);
+    setCategory((chosen) => chosen ?? result.transaction.category);
   }, (error) => {
     if (error instanceof ApiError && error.status === 404) setMissing(true);
     else say("No se pudo cargar. Revisa tu conexión.");
@@ -61,7 +65,7 @@ export function Expense({ id }: { id: string }) {
   return (
     <SubPage title={TITLES[row.kind]} back="/gastos">
       <div style="text-align:center;padding:30px 0 32px">
-        <div class="d" style={`font-size:${text.length > 11 ? 44 : 58}px`}>{text}</div>
+        <div class="d shared" style={`font-size:${text.length > 11 ? 44 : 58}px`}>{text}</div>
         <div style="margin-top:14px;font-size:19px;font-weight:500;overflow-wrap:anywhere">{row.name}</div>
         <div class="s" style="margin-top:4px;font-size:14px">{when(row)}</div>
         {!row.counts && <div style="margin-top:10px;font-size:14px">No cuenta en tu presupuesto</div>}
@@ -79,7 +83,7 @@ export function Expense({ id }: { id: string }) {
         </>
       )}
       {notice && (
-        <section class="g" style="border-radius:22px;padding:16px;margin-top:10px">
+        <section class="g in" style="border-radius:22px;padding:16px;margin-top:10px">
           <h2 style="font-size:14px;font-weight:550;display:flex;gap:8px;align-items:center"><Icon name="mail" size={18} />Aviso original de {(row.bank ?? "tu banco").toUpperCase()}</h2>
           <p class="s" style="margin-top:8px;font-size:14px;line-height:1.5;overflow-wrap:anywhere">{excerpt(notice)}</p>
           {row.review && <p style="margin-top:8px;font-size:14px">No pudimos comprobar que lo envió tu banco. Revisa que el valor sea correcto.</p>}
