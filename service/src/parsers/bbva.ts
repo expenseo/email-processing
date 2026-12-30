@@ -1,56 +1,101 @@
 import { parseAmountToCents } from "../money";
-import type { BankParser, Instrument, ParsedTransaction, TransactionKind } from "./types";
+import type { BankParser, Instrument, TransactionKind } from "./types";
 
-// ASSUMPTION: these patterns and domains come from invented samples. Check them
-// against real, anonymised notices before trusting the results.
-const AMOUNT = String.raw`(?:(COP|USD)\s*)?\$?\s*(\d[\d.,]*\d|\d)`;
-const PATTERNS: [TransactionKind, RegExp][] = [
-  ["purchase", new RegExp(String.raw`\bcompra\s+por\s+${AMOUNT}\s+en\s+(.{1,120}?)\s+con\s+tu\s`, "i")],
-  ["withdrawal", new RegExp(String.raw`\bretiro\s+por\s+${AMOUNT}\s+en\s+(.{1,120}?)\s+(?:de|con)\s+tu\s`, "i")],
-  ["transfer", new RegExp(String.raw`\btransferencia\s+por\s+${AMOUNT}\s+a\s+(.{1,120}?)\s+desde\s+tu\s`, "i")],
+interface Format {
+  /** Start of the subject. It is the only place that says what happened. */
+  title: RegExp;
+  kind: TransactionKind;
+  instrument: Instrument;
+  fields: Record<"amount" | "counterparty" | "date" | "last4", RegExp>;
+}
+
+const AMOUNT = String.raw`\s*\$\s*(\d[\d.,]*)(?=\s|$)`;
+const label = (words: string, value: string) => new RegExp(`${words}${value}`, "i");
+
+/** Shared by card purchases and PSE payments. */
+const operation = (source: string): Format["fields"] => ({
+  amount: label("Valor:", AMOUNT),
+  counterparty: /Establecimiento:\s*(.{1,120}?)\s*Valor:/i,
+  date: /Fecha de la operaci[oó]n:\s*(\S+.*?Hora:\s*\d{1,2}:\d{2})/i,
+  last4: label(`${source} terminada en:`, String.raw`\s*\*+(\d{4})\b`),
+});
+
+// Taken from real BBVA Colombia emails received in November and December 2026.
+const FORMATS: Format[] = [
+  // The email does not say whether the card is credit or debit.
+  { title: /^compra exitosa/i, kind: "purchase", instrument: "card", fields: operation("Tarjeta") },
+  { title: /^bbva net\s*[-–]\s*pagos? pse/i, kind: "payment", instrument: "account", fields: operation("Cuenta") },
+  {
+    title: /^tu env[ií]o con llave fue exitoso/i,
+    kind: "transfer",
+    instrument: "account",
+    fields: {
+      amount: label("Valor enviado", AMOUNT),
+      counterparty: /Persona que recibe\s*(.{1,120}?)\s*Entidad que recibe/i,
+      date: /Fecha y hora\s*(.*?)\s*Valor enviado/i,
+      last4: /Cuenta origen\s*\*+(\d{4})\b/i,
+    },
+  },
+  {
+    title: /^recibiste una transferencia/i,
+    kind: "income",
+    instrument: "account",
+    fields: {
+      amount: label("Valor", AMOUNT),
+      counterparty: /Desde donde se env[ií]a\s*(.{1,120}?)\s*Donde lo recibiste/i,
+      date: /Fecha y hora\s*(.*?)\s*Referencia/i,
+      last4: /Donde lo recibiste\s*[^*]{0,40}\*+(\d{4})\b/i,
+    },
+  },
 ];
 
-const INSTRUMENTS: [Instrument, RegExp][] = [
-  ["credit_card", /\btu\s+tarjeta\s+(?:de\s+)?cr[eé]dito\b/i],
-  ["debit_card", /\btu\s+tarjeta\s+(?:de\s+)?d[eé]bito\b/i],
-  ["account", /\btu\s+cuenta\b/i],
-];
+const DECLINED = /^(?:compra no exitosa|pago rechazado)/i;
 
 /** Colombia has a fixed UTC-05:00 offset, with no daylight saving time. */
 function parseDateTime(text: string): string | null {
-  const date = /\b(\d{1,2})\/(\d{1,2})\/(\d{4})\b/.exec(text);
-  const time = /\b([01]?\d|2[0-3]):([0-5]\d)\b/.exec(text);
-  if (!date || !time) return null;
-  const pad = (value = "") => value.padStart(2, "0");
-  const day = `${date[3]}-${pad(date[2])}-${pad(date[1])}`;
+  const yearFirst = /\b(\d{4})[-/](\d{2})[-/](\d{2})\b/.exec(text);
+  const dayFirst = /\b(\d{2})\/(\d{2})\/(\d{4})\b/.exec(text);
+  const time = /\b(\d{1,2}):([0-5]\d)(?:\s*([ap])\.?\s*m\b)?/i.exec(text);
+  if (!time || !(yearFirst || dayFirst)) return null;
+  const day = yearFirst ? yearFirst.slice(1).join("-") : dayFirst!.slice(1).reverse().join("-");
+  let hour = Number(time[1]);
+  if (time[3]) {
+    if (hour < 1 || hour > 12) return null;
+    hour = (hour % 12) + (time[3].toLowerCase() === "p" ? 12 : 0);
+  }
   const parsed = new Date(`${day}T00:00:00Z`);
-  if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== day) return null;
-  return `${day}T${pad(time[1])}:${time[2]}:00-05:00`;
+  if (hour > 23 || Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== day) return null;
+  return `${day}T${String(hour).padStart(2, "0")}:${time[2]}:00-05:00`;
 }
 
 export const bbva: BankParser = {
   bank: "bbva",
-  emailDomains: ["bbva.com.co", "bbva.com"],
+  // ASSUMPTION: the bank signs with the domains it sends from. Check the
+  // Authentication-Results header of the first real email.
+  emailDomains: ["bbvanet.com.co", "bbva.com", "bbva.com.co"],
   matches: (text) => /bbva/i.test(text),
-  parse(text): ParsedTransaction | null {
-    const normalized = text.normalize("NFC").replace(/\s+/g, " ");
-    for (const [kind, pattern] of PATTERNS) {
-      const match = pattern.exec(normalized);
-      if (!match) continue;
-      const amountMinor = parseAmountToCents(match[2] ?? "");
-      if (amountMinor === null) return null;
-      // Only look near the transaction, so dates in a footer are not used.
-      const context = normalized.slice(match.index, match.index + 300);
-      return {
-        kind,
-        amountMinor,
-        currency: (match[1] ?? "COP").toUpperCase(),
-        counterparty: (match[3] ?? "").trim(),
-        instrument: INSTRUMENTS.find(([, words]) => words.test(context))?.[0] ?? null,
-        instrumentLast4: /\*+(\d{4})\b/.exec(context.slice(match[0].length))?.[1] ?? null,
-        occurredAt: parseDateTime(context),
-      };
-    }
-    return null;
+  parse(text) {
+    const normalized = text
+      .normalize("NFC")
+      .replace(/[\u00ad\u200b-\u200d\u2060\ufeff]/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .replace(/^(?:(?:fwd?|rv|re):\s*)+/i, "");
+    if (DECLINED.test(normalized)) return "declined";
+    const format = FORMATS.find(({ title }) => title.test(normalized));
+    if (!format) return null;
+    const read = (field: keyof Format["fields"]) => format.fields[field].exec(normalized)?.[1] ?? null;
+    const amountMinor = parseAmountToCents(read("amount") ?? "");
+    const counterparty = read("counterparty");
+    if (amountMinor === null || !counterparty) return null;
+    return {
+      kind: format.kind,
+      amountMinor,
+      currency: "COP",
+      counterparty,
+      instrument: format.instrument,
+      instrumentLast4: read("last4"),
+      occurredAt: parseDateTime(read("date") ?? ""),
+    };
   },
 };

@@ -30,7 +30,7 @@ CREATE TABLE notices (
   sender_verified INTEGER NOT NULL CHECK (sender_verified IN (0, 1)),
   received_at TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'received'
-    CHECK (status IN ('received', 'extracted', 'unrecognized')),
+    CHECK (status IN ('received', 'extracted', 'declined', 'unrecognized')),
   UNIQUE (user_id, dedupe_key)
 );
 
@@ -42,7 +42,8 @@ CREATE TABLE transactions (
   kind TEXT NOT NULL
     CHECK (kind IN ('purchase', 'withdrawal', 'transfer', 'payment', 'income', 'refund')),
   -- Keeps credit card spending apart from money that already left an account.
-  instrument TEXT CHECK (instrument IN ('credit_card', 'debit_card', 'account')),
+  -- 'card' means the notice did not say which type it is.
+  instrument TEXT CHECK (instrument IN ('credit_card', 'debit_card', 'card', 'account')),
   -- Integer in the smallest unit of the currency (cents), never a float.
   amount_minor INTEGER NOT NULL CHECK (amount_minor > 0),
   currency TEXT NOT NULL,

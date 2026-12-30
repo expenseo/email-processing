@@ -1,5 +1,6 @@
 export type TransactionKind = "purchase" | "withdrawal" | "transfer" | "payment" | "income" | "refund";
-export type Instrument = "credit_card" | "debit_card" | "account";
+/** "card" when the notice does not say whether it is credit or debit. */
+export type Instrument = "credit_card" | "debit_card" | "card" | "account";
 
 export interface ParsedTransaction {
   kind: TransactionKind;
@@ -19,5 +20,9 @@ export interface BankParser {
   emailDomains: string[];
   /** Whether the sender, subject or body names this bank. */
   matches(text: string): boolean;
-  parse(text: string): ParsedTransaction | null;
+  /**
+   * Reads the subject and body, joined by a line break. Returns "declined" when
+   * no money moved, and null when the format is not known.
+   */
+  parse(text: string): ParsedTransaction | "declined" | null;
 }

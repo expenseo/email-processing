@@ -7,13 +7,17 @@ comercio correctos.
 
 - [x] Base de datos con usuarios, direcciones, claves, avisos y transacciones.
 - [x] Recepción de correos reenviados, SMS y notificaciones.
-- [x] Extracción de compras, retiros y transferencias, con textos inventados.
-- [x] Tarjeta de crédito separada de débito y cuenta (`instrument`).
+- [x] Extracción de compras, pagos PSE y transferencias enviadas y recibidas, según
+  correos reales de BBVA.
+- [x] Compras y pagos rechazados guardados sin contarlos como gasto.
+- [x] Tarjeta separada de cuenta (`instrument`).
 - [x] Pruebas automáticas en GitHub Actions.
 
 ## Después, para completar la prueba
 
-- [ ] Ajustar la extracción con 3 a 5 avisos reales anonimizados.
+- [ ] Agregar retiros y notificaciones de la app cuando haya ejemplos.
+- [ ] Indicar si cada tarjeta es de crédito o débito, porque el correo no lo dice.
+- [ ] Confirmar con qué dominio firma BBVA sus correos.
 - [ ] Crear la cuenta de Cloudflare, el dominio de correo y la base de datos.
 - [ ] Desplegar, con aprobación de Antonio.
 - [ ] Configurar el reenvío y la automatización del iPhone.

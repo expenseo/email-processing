@@ -16,7 +16,7 @@ export interface IncomingNotice {
 
 export interface NoticeResult {
   id: string;
-  status: "extracted" | "unrecognized";
+  status: "extracted" | "declined" | "unrecognized";
 }
 
 /**
@@ -56,12 +56,11 @@ export async function processNotice(env: Env, notice: IncomingNotice): Promise<N
   if (stored.status !== "received") return { id: stored.id, status: stored.status };
 
   const parser = parsers.find((candidate) => candidate.matches([stored.sender, stored.subject, stored.body].join("\n")));
-  const parsed = parser?.parse(stored.body) ?? null;
-  if (!parser || !parsed) {
-    await env.DB.prepare("UPDATE notices SET status = 'unrecognized' WHERE id = ?")
-      .bind(stored.id)
-      .run();
-    return { id: stored.id, status: "unrecognized" };
+  const parsed = parser?.parse([stored.subject, stored.body].filter(Boolean).join("\n")) ?? null;
+  if (!parser || !parsed || parsed === "declined") {
+    const status = parsed === "declined" ? "declined" : "unrecognized";
+    await env.DB.prepare("UPDATE notices SET status = ? WHERE id = ?").bind(status, stored.id).run();
+    return { id: stored.id, status };
   }
 
   const needsReview = stored.sender_verified === 0 || parsed.occurredAt === null;

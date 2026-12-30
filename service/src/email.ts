@@ -6,13 +6,23 @@ import { parsers } from "./parsers";
 const MAX_EMAIL_BYTES = 2 * 1024 * 1024;
 const MAX_BODY_CHARS = 100_000;
 
+const ENTITIES: Record<string, string> = {
+  nbsp: " ", amp: "&", dollar: "$", quot: '"', apos: "'", lt: "<", gt: ">",
+  aacute: "á", eacute: "é", iacute: "í", oacute: "ó", uacute: "ú", ntilde: "ñ", uuml: "ü",
+  Aacute: "Á", Eacute: "É", Iacute: "Í", Oacute: "Ó", Uacute: "Ú", Ntilde: "Ñ", Uuml: "Ü",
+};
+
+function decodeEntity(entity: string, name: string): string {
+  if (!name.startsWith("#")) return ENTITIES[name] ?? entity;
+  const code = /^#x/i.test(name) ? Number.parseInt(name.slice(2), 16) : Number(name.slice(1));
+  return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : " ";
+}
+
 export function htmlToText(html: string): string {
   return html
     .replace(/<(style|script|head)\b[\s\S]*?<\/\1\s*>/gi, " ")
     .replace(/<[^>]*>/g, " ")
-    .replace(/&nbsp;|&#160;/gi, " ")
-    .replace(/&#36;|&dollar;/gi, "$")
-    .replace(/&amp;/gi, "&")
+    .replace(/&(#x[\da-f]+|#\d+|[a-z]+);/gi, decodeEntity)
     .replace(/\s+/g, " ")
     .trim();
 }

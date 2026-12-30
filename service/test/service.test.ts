@@ -3,10 +3,11 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { isSignedByBank } from "../src/email";
 import { sha256Hex } from "../src/hash";
 import worker from "../src/index";
-import { marketing, purchase } from "./fixtures/bbva";
+import { declinedPurchase, marketing, purchase as sample } from "./fixtures/bbva";
 
+const purchase = sample.body;
 const ADDRESS = "u-ana@mail.example";
-const SIGNED = "mx.cloudflare.net; dkim=pass header.d=bbva.com.co; spf=pass";
+const SIGNED = "mx.cloudflare.net; dkim=pass header.d=bbvanet.com.co; spf=pass";
 
 beforeEach(async () => {
   await env.DB.batch([
@@ -22,17 +23,18 @@ const notices = async () => (await env.DB.prepare("SELECT * FROM notices").all()
 interface MailOptions {
   to?: string;
   id?: string;
+  subject?: string;
   auth?: string;
   body?: string;
   type?: string;
 }
 
-async function sendEmail({ to = ADDRESS, id = "1", auth = SIGNED, body = purchase, type = "text/plain" }: MailOptions = {}) {
+async function sendEmail({ to = ADDRESS, id = "1", subject = sample.subject, auth = SIGNED, body = purchase, type = "text/plain" }: MailOptions = {}) {
   const mime = [
     `Authentication-Results: ${auth}`,
-    "From: Alertas <alertas@bbva.com.co>",
+    "From: BBVA <BBVA@bbvanet.com.co>",
     `To: ${to}`,
-    "Subject: Alerta",
+    `Subject: ${subject}`,
     `Message-ID: <${id}@bbva.com.co>`,
     `Content-Type: ${type}; charset=utf-8`,
     "",
@@ -40,7 +42,7 @@ async function sendEmail({ to = ADDRESS, id = "1", auth = SIGNED, body = purchas
   ].join("\r\n");
   let rejected: string | null = null;
   const message = {
-    from: "alertas@bbva.com.co",
+    from: "BBVA@bbvanet.com.co",
     to,
     headers: new Headers(),
     raw: new Response(mime).body!,
@@ -68,18 +70,18 @@ describe("email", () => {
         user_id: "ana",
         bank: "bbva",
         amount_minor: 4_590_000,
-        counterparty: "TIENDA EJEMPLO",
-        occurred_at: "2026-12-28T15:15:00.000Z",
-        instrument: "debit_card",
+        counterparty: "Tienda ejemplo*sr uno",
+        occurred_at: "2026-12-29T03:15:00.000Z",
+        instrument: "card",
         needs_review: 0,
       },
     ]);
   });
 
   it("reads HTML emails", async () => {
-    const html = `<html><head><style>p{}</style></head><body><p>${purchase.replace("$", "&#36;").replace(" en ", "&nbsp;en <b>")}</b></p></body></html>`;
+    const html = `<html><head><style>p{}</style></head><body><p>${purchase.replace("$", "&#36;").replace("operación", "operaci&oacute;n").replace("Valor:", "</b><td>Valor:&nbsp;")}</td></p></body></html>`;
     await sendEmail({ body: html, type: "text/html" });
-    expect(await transactions()).toMatchObject([{ counterparty: "TIENDA EJEMPLO" }]);
+    expect(await transactions()).toMatchObject([{ counterparty: "Tienda ejemplo*sr uno", needs_review: 0 }]);
   });
 
   it("does not duplicate a repeated delivery", async () => {
@@ -100,13 +102,19 @@ describe("email", () => {
   });
 
   it("marks unsigned mail for review", async () => {
-    await sendEmail({ auth: "mx.cloudflare.net; dkim=fail header.d=bbva.com.co" });
+    await sendEmail({ auth: "mx.cloudflare.net; dkim=fail header.d=bbvanet.com.co" });
     expect(await transactions()).toMatchObject([{ needs_review: 1 }]);
   });
 
   it("keeps mail it cannot read", async () => {
-    await sendEmail({ body: marketing });
+    await sendEmail(marketing);
     expect(await notices()).toMatchObject([{ status: "unrecognized", body: expect.stringContaining("tarjeta") }]);
+    expect(await transactions()).toHaveLength(0);
+  });
+
+  it("keeps a declined purchase without counting it", async () => {
+    await sendEmail(declinedPurchase);
+    expect(await notices()).toMatchObject([{ status: "declined" }]);
     expect(await transactions()).toHaveLength(0);
   });
 
@@ -143,7 +151,7 @@ describe("isSignedByBank", () => {
 });
 
 describe("device notices", () => {
-  const sms = { text: purchase, sender: "BBVA", source: "sms", receivedAt: "2026-12-28T10:15:20-05:00" };
+  const sms = { text: `${sample.subject}\n${purchase}`, sender: "BBVA", source: "sms", receivedAt: "2026-12-28T10:15:20-05:00" };
 
   it("stores the transaction and asks for review", async () => {
     const response = await sendDevice(sms);
@@ -152,7 +160,7 @@ describe("device notices", () => {
   });
 
   it("recognises a notification by its app when the text does not name the bank", async () => {
-    await sendDevice({ ...sms, source: "notification", text: purchase.replace("BBVA: ", "") });
+    await sendDevice({ ...sms, source: "notification", text: sms.text.replaceAll("BBVA", "") });
     expect(await transactions()).toMatchObject([{ bank: "bbva" }]);
   });
 
