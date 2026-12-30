@@ -12,7 +12,8 @@
     "typecheck": "tsc --noEmit && tsc --noEmit -p web",
     "provision": "node scripts/provision.mjs",
     "invite": "node scripts/invite.mjs",
-    "release": "pnpm build && wrangler deploy"
+    "release": "pnpm build && wrangler deploy",
+    "release:inline": "pnpm build && node scripts/release-inline.mjs"
   },
   "dependencies": {
     "@simplewebauthn/server": "^14.2.1",

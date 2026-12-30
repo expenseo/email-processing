@@ -102,6 +102,14 @@ Pasa siempre `--domain`: el dominio no se guarda aquí porque el repositorio es
 público. El despliegue también abre `POST /v1/notices` en ese dominio, protegido
 con la clave de cada dispositivo.
 
+Desde una sesión de Claude en la nube usa `pnpm release:inline` con el mismo
+`--domain`. Allí falla la subida normal de archivos, así que ese comando los incluye
+dentro del Worker.
+
+El recordatorio diario de pagos necesita que la cuenta tenga un subdominio
+`workers.dev`. Se crea al abrir por primera vez Workers & Pages en Cloudflare. La app
+no lo usa.
+
 Las notificaciones al celular son opcionales. Se activan con un secreto
 `VAPID_JWK`, una clave privada P-256 en formato JWK:
 
