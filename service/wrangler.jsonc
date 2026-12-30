@@ -1,0 +1,17 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "expenseo",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  // Only mail is received for now. Turn this on to accept SMS and notifications.
+  "workers_dev": false,
+  "observability": { "enabled": true },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "expenseo",
+      "database_id": "e1a593c5-4a2f-48ac-9cf8-e8428e277441",
+      "migrations_dir": "migrations"
+    }
+  ]
+}

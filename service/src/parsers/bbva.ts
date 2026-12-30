@@ -1,0 +1,101 @@
+import { parseAmountToCents } from "../money";
+import type { BankParser, Instrument, TransactionKind } from "./types";
+
+interface Format {
+  /** Start of the subject. It is the only place that says what happened. */
+  title: RegExp;
+  kind: TransactionKind;
+  instrument: Instrument;
+  fields: Record<"amount" | "counterparty" | "date" | "last4", RegExp>;
+}
+
+const AMOUNT = String.raw`\s*\$\s*(\d[\d.,]*)(?=\s|$)`;
+const label = (words: string, value: string) => new RegExp(`${words}${value}`, "i");
+
+/** Shared by card purchases and PSE payments. */
+const operation = (source: string): Format["fields"] => ({
+  amount: label("Valor:", AMOUNT),
+  counterparty: /Establecimiento:\s*(.{1,120}?)\s*Valor:/i,
+  date: /Fecha de la operaci[oó]n:\s*(\S+.*?Hora:\s*\d{1,2}:\d{2})/i,
+  last4: label(`${source} terminada en:`, String.raw`\s*\*+(\d{4})\b`),
+});
+
+// Taken from real BBVA Colombia emails received in November and December 2026.
+const FORMATS: Format[] = [
+  // The email does not say whether the card is credit or debit.
+  { title: /^compra exitosa/i, kind: "purchase", instrument: "card", fields: operation("Tarjeta") },
+  { title: /^bbva net\s*[-–]\s*pagos? pse/i, kind: "payment", instrument: "account", fields: operation("Cuenta") },
+  {
+    title: /^tu env[ií]o con llave fue exitoso/i,
+    kind: "transfer",
+    instrument: "account",
+    fields: {
+      amount: label("Valor enviado", AMOUNT),
+      counterparty: /Persona que recibe\s*(.{1,120}?)\s*Entidad que recibe/i,
+      date: /Fecha y hora\s*(.*?)\s*Valor enviado/i,
+      last4: /Cuenta origen\s*\*+(\d{4})\b/i,
+    },
+  },
+  {
+    title: /^recibiste una transferencia/i,
+    kind: "income",
+    instrument: "account",
+    fields: {
+      amount: label("Valor", AMOUNT),
+      counterparty: /Desde donde se env[ií]a\s*(.{1,120}?)\s*Donde lo recibiste/i,
+      date: /Fecha y hora\s*(.*?)\s*Referencia/i,
+      last4: /Donde lo recibiste\s*[^*]{0,40}\*+(\d{4})\b/i,
+    },
+  },
+];
+
+const DECLINED = /^(?:compra no exitosa|pago rechazado)/i;
+
+/** Colombia has a fixed UTC-05:00 offset, with no daylight saving time. */
+function parseDateTime(text: string): string | null {
+  const yearFirst = /\b(\d{4})[-/](\d{2})[-/](\d{2})\b/.exec(text);
+  const dayFirst = /\b(\d{2})\/(\d{2})\/(\d{4})\b/.exec(text);
+  const time = /\b(\d{1,2}):([0-5]\d)(?:\s*([ap])\.?\s*m\b)?/i.exec(text);
+  if (!time || !(yearFirst || dayFirst)) return null;
+  const day = yearFirst ? yearFirst.slice(1).join("-") : dayFirst!.slice(1).reverse().join("-");
+  let hour = Number(time[1]);
+  if (time[3]) {
+    if (hour < 1 || hour > 12) return null;
+    hour = (hour % 12) + (time[3].toLowerCase() === "p" ? 12 : 0);
+  }
+  const parsed = new Date(`${day}T00:00:00Z`);
+  if (hour > 23 || Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== day) return null;
+  return `${day}T${String(hour).padStart(2, "0")}:${time[2]}:00-05:00`;
+}
+
+export const bbva: BankParser = {
+  bank: "bbva",
+  // ASSUMPTION: the bank signs with the domains it sends from. Check the
+  // Authentication-Results header of the first real email.
+  emailDomains: ["bbvanet.com.co", "bbva.com", "bbva.com.co"],
+  matches: (text) => /bbva/i.test(text),
+  parse(text) {
+    const normalized = text
+      .normalize("NFC")
+      .replace(/[\u00ad\u200b-\u200d\u2060\ufeff]/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .replace(/^(?:(?:fwd?|rv|re):\s*)+/i, "");
+    if (DECLINED.test(normalized)) return "declined";
+    const format = FORMATS.find(({ title }) => title.test(normalized));
+    if (!format) return null;
+    const read = (field: keyof Format["fields"]) => format.fields[field].exec(normalized)?.[1] ?? null;
+    const amountMinor = parseAmountToCents(read("amount") ?? "");
+    const counterparty = read("counterparty");
+    if (amountMinor === null || !counterparty) return null;
+    return {
+      kind: format.kind,
+      amountMinor,
+      currency: "COP",
+      counterparty,
+      instrument: format.instrument,
+      instrumentLast4: read("last4"),
+      occurredAt: parseDateTime(read("date") ?? ""),
+    };
+  },
+};
