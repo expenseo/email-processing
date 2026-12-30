@@ -47,6 +47,18 @@ const FORMATS: Format[] = [
       last4: /Donde lo recibiste\s*[^*]{0,40}\*+(\d{4})\b/i,
     },
   },
+  {
+    title: /^bbva retiro en cajero autom[aá]tico sin tarjeta/i,
+    kind: "withdrawal",
+    instrument: "account",
+    fields: {
+      amount: /por un valor de\s*\$\s*(\d[\d.,]*\d)/i,
+      counterparty: /servicio de (cajeros autom[aá]ticos)/i,
+      date: /el d[ií]a\s*(\S+ a las \d{1,2}:\d{2})/i,
+      // The email shows only two digits, which are not enough to name an account.
+      last4: /cuenta terminada en\s*\**(\d{4})\b/i,
+    },
+  },
 ];
 
 const DECLINED = /^(?:compra no exitosa|pago rechazado)/i;
@@ -70,8 +82,7 @@ function parseDateTime(text: string): string | null {
 
 export const bbva: BankParser = {
   bank: "bbva",
-  // ASSUMPTION: the bank signs with the domains it sends from. Check the
-  // Authentication-Results header of the first real email.
+  // bbvanet.com.co is confirmed with real forwarded mail; the others are assumed.
   emailDomains: ["bbvanet.com.co", "bbva.com", "bbva.com.co"],
   matches: (text) => /bbva/i.test(text),
   parse(text) {
