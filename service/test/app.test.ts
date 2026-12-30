@@ -1,0 +1,247 @@
+import { createExecutionContext, env } from "cloudflare:test";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { addDays, addMonths, localDay, monthOf } from "../shared/dates";
+import type { State } from "../shared/types";
+import { googleConfirmation } from "../src/email";
+import { sha256Hex } from "../src/hash";
+import worker from "../src/index";
+import { matchPayment } from "../src/matching";
+import { processNotice } from "../src/notices";
+import { isPushEndpoint, publicKey, pushAlerts } from "../src/push";
+import { purchase } from "./fixtures/bbva";
+
+const ORIGIN = "https://expenseo.example";
+const TOKEN = { ana: "a".repeat(64), luis: "b".repeat(64) };
+const today = localDay(Date.now());
+const month = monthOf(today);
+
+beforeEach(async () => {
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO users (id, name) VALUES ('ana', 'Ana'), ('luis', 'Luis')"),
+    ...(await Promise.all(Object.entries(TOKEN).map(async ([user, token]) =>
+      env.DB.prepare("INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, '2099-01-01')").bind(await sha256Hex(token), user)))),
+  ]);
+});
+afterEach(() => vi.restoreAllMocks());
+
+async function api(method: string, path: string, body?: unknown, { user = "ana", origin = ORIGIN }: { user?: "ana" | "luis" | null; origin?: string } = {}) {
+  const headers: Record<string, string> = { origin };
+  if (user) headers.cookie = `other=1; __Host-session=${TOKEN[user]}`;
+  const request = new Request(`${ORIGIN}/api/${path}`, { method, headers, body: method === "GET" || method === "DELETE" ? undefined : JSON.stringify(body ?? {}) });
+  const response = await worker.fetch(request as never, env, createExecutionContext());
+  return { status: response.status, data: (await response.json()) as any };
+}
+const state = async (user: "ana" | "luis" = "ana") => (await api("GET", "state", undefined, { user })).data as State;
+
+/** A bank notice for a purchase made today. */
+const notice = (counterparty: string, pesos: string, { verified = true, id = counterparty + pesos } = {}) =>
+  processNotice(env, {
+    userId: "ana", source: "email", dedupeSeed: id, sender: "BBVA@bbvanet.com.co", subject: purchase.subject, senderVerified: verified,
+    receivedAt: new Date().toISOString(),
+    body: purchase.body.replace("Tienda ejemplo*sr uno", counterparty).replace("45,900.00", pesos).replace("2026-12-28", today).replace("22:15", "00:01"),
+  });
+
+const expense = { amount: 1_710_000, method: "cash", category: "Transporte", day: today, name: "Taxi" };
+const bill = { name: "Internet", amount: 9_500_000, estimated: false, day: 20, category: "Hogar", repeats: true };
+
+describe("access", () => {
+  it("needs a session", async () => {
+    expect((await api("GET", "state", undefined, { user: null })).status).toBe(401);
+    await env.DB.prepare("UPDATE sessions SET expires_at = '2020-01-01'").run();
+    expect((await api("GET", "state")).status).toBe(401);
+  });
+  it("refuses changes from another site", async () =>
+    expect((await api("POST", "transactions", expense, { origin: "https://evil.example" })).status).toBe(403));
+  it("ends the session when signing out", async () => {
+    expect((await api("POST", "auth/logout")).status).toBe(200);
+    expect((await api("GET", "state")).status).toBe(401);
+  });
+  it("needs an invitation to create a passkey, and it expires", async () => {
+    await env.DB.prepare("INSERT INTO invites VALUES (?, 'ana', '2099-01-01'), (?, 'ana', '2020-01-01')").bind(await sha256Hex("good"), await sha256Hex("old")).run();
+    expect((await api("POST", "auth/invite", { token: "good" }, { user: null })).data).toEqual({ name: "Ana" });
+    expect((await api("POST", "auth/register/options", { token: "good", name: "Ana" }, { user: null })).data).toMatchObject({ rp: { id: "expenseo.example" } });
+    for (const token of ["old", "none", undefined]) expect((await api("POST", "auth/register/options", { token, name: "Ana" }, { user: null })).status).toBe(404);
+  });
+  it("does not accept a made-up passkey", async () => {
+    expect((await api("POST", "auth/login", { response: { id: "x" } }, { user: null })).status).toBe(401);
+    expect((await api("POST", "auth/login", {}, { user: null })).status).toBe(400);
+  });
+  it("keeps users apart", async () => {
+    const transaction = (await api("POST", "transactions", expense)).data.id;
+    const payment = (await api("POST", "payments", bill)).data.id;
+    const goal = (await api("POST", "goals", { name: "Viaje", icon: "flag", target: 100 })).data.id;
+    const luis = { user: "luis" } as const;
+    const attempts = [
+      ["GET", `transactions/${transaction}`], ["PATCH", `transactions/${transaction}`, { counts: false }], ["DELETE", `transactions/${transaction}`],
+      ["PUT", `payments/${payment}`, bill], ["PUT", `payments/${payment}/paid`, { month, paid: true }], ["DELETE", `payments/${payment}`],
+      ["PUT", `goals/${goal}`, { name: "x", icon: "flag", target: 1 }], ["POST", `goals/${goal}/deposits`, { amount: 1 }], ["DELETE", `goals/${goal}`],
+    ] as const;
+    for (const [method, path, body] of attempts) expect([path, (await api(method, path, body, luis)).status]).toEqual([path, 404]);
+    expect(await state("luis")).toMatchObject({ transactions: [], payments: [], goals: [] });
+    expect(await state()).toMatchObject({ transactions: [{ counts: true }], payments: [{ name: "Internet" }], goals: [{ name: "Viaje" }] });
+  });
+});
+
+describe("expenses", () => {
+  it("adds one by hand and deletes it", async () => {
+    const { id } = (await api("POST", "transactions", expense)).data;
+    expect((await state()).transactions).toMatchObject([{ name: "Taxi", day: today, method: "cash", amount: 1_710_000, manual: true, counts: true }]);
+    expect((await state()).totals).toEqual({ [month]: 1_710_000 });
+    expect((await api("DELETE", `transactions/${id}`)).status).toBe(200);
+    expect((await state()).transactions).toEqual([]);
+  });
+  it.each([{ amount: 0 }, { amount: 1.5 }, { method: "toString" }, { category: "Viajes" }, { day: addDays(today, 1) }, { day: "2026-02-31" }, { name: "x".repeat(61) }])(
+    "refuses %j", async (change) => expect((await api("POST", "transactions", { ...expense, ...change })).status).toBe(400));
+
+  it("remembers the category of a place, also when the bank writes it differently", async () => {
+    await notice("Café Río", "10,000.00");
+    const { id } = (await state()).transactions[0]!;
+    await api("PATCH", `transactions/${id}`, { category: "Restaurantes", always: true });
+    await notice("CAFE RIO", "12,000.00");
+    expect((await state()).transactions.map((row) => row.category)).toEqual(["Restaurantes", "Restaurantes"]);
+  });
+  it("shows the bank's words and does not delete them", async () => {
+    await notice("Tienda", "10,000.00");
+    const { id } = (await state()).transactions[0]!;
+    expect((await api("GET", `transactions/${id}`)).data.notice).toContain("Establecimiento: Tienda");
+    expect((await api("DELETE", `transactions/${id}`)).status).toBe(404);
+    await api("PATCH", `transactions/${id}`, { counts: false });
+    expect(await state()).toMatchObject({ transactions: [{ counts: false }], totals: {} });
+  });
+  it("separates credit once the user says what the card is", async () => {
+    await notice("Tienda", "10,000.00");
+    expect((await state()).transactions[0]!.method).toBe("card");
+    await api("PUT", "cards/1234", { type: "credit", payDay: 5 });
+    expect(await state()).toMatchObject({ transactions: [{ method: "credit" }], cards: [{ last4: "1234", type: "credit", payDay: 5 }] });
+  });
+  it("finds by name and treats % as text", async () => {
+    await api("POST", "transactions", expense);
+    expect((await api("GET", "transactions?q=tax")).data).toHaveLength(1);
+    expect((await api("GET", "transactions?q=%25")).data).toHaveLength(0);
+  });
+});
+
+describe("payments", () => {
+  const add = async (change = {}) => (await api("POST", "payments", { ...bill, ...change })).data.id as string;
+
+  it("counts a payment once: marked by hand, then confirmed by the bank", async () => {
+    const id = await add();
+    await api("PUT", `payments/${id}/paid`, { month, paid: true });
+    await api("PUT", `payments/${id}/paid`, { month, paid: true });
+    expect((await state()).totals).toEqual({ [month]: 9_500_000 });
+    await notice("INTERNET HOGAR SA", "94,000.00");
+    expect(await state()).toMatchObject({
+      totals: { [month]: 9_400_000 }, marks: [{ paymentId: id, manual: false }], transactions: [{ name: "INTERNET HOGAR SA", category: "Hogar" }],
+    });
+  });
+  it("undoes a mark", async () => {
+    const id = await add();
+    await api("PUT", `payments/${id}/paid`, { month, paid: true });
+    await api("PUT", `payments/${id}/paid`, { month, paid: false });
+    expect(await state()).toMatchObject({ totals: {}, marks: [], transactions: [] });
+  });
+  it("does not trust an unverified notice to settle one", async () => {
+    await add();
+    await notice("Internet", "95,000.00", { verified: false });
+    expect(await state()).toMatchObject({ marks: [], transactions: [{ review: true }] });
+  });
+  it("only settles one payment per notice, and does not repeat the paid one", async () => {
+    await add();
+    await notice("Internet", "95,000.00", { id: "1" });
+    await notice("Internet", "95,000.00", { id: "2" });
+    expect(await state()).toMatchObject({ marks: [{}], totals: { [month]: 19_000_000 } });
+  });
+  it("stops from this month on, and keeps the history", async () => {
+    const id = await add();
+    await env.DB.prepare("UPDATE payments SET from_month = ?").bind(addMonths(month, -2)).run();
+    await api("DELETE", `payments/${id}`);
+    expect((await state()).payments).toMatchObject([{ untilMonth: addMonths(month, -1) }]);
+  });
+
+  const candidate = { id: "p", name: "Gimnasio", amount_minor: 11_000_000, estimated: 0, day: 15, merchant_key: null, category: null };
+  it.each([
+    ["the same name", {}, "gimnasio norte", 11_000_000, "2027-01-28", "p"],
+    ["the same name but another amount", {}, "gimnasio norte", 2_000_000, "2027-01-15", undefined],
+    ["the exact amount near its day", {}, "smart sas", 11_000_000, "2027-01-17", "p"],
+    ["the exact amount far from its day", {}, "smart sas", 11_000_000, "2027-01-28", undefined],
+    ["an estimate by amount alone", { estimated: 1 }, "smart sas", 11_000_000, "2027-01-15", undefined],
+    ["a place already known", { merchant_key: "smart sas" }, "smart sas", 13_000_000, "2027-01-28", "p"],
+  ])("matches %s", (_name, change, key, cents, day, expected) =>
+    expect(matchPayment([{ ...candidate, ...change }], key, cents, day, "2027-01")?.id).toBe(expected));
+});
+
+it("does not count paying the credit card again", async () => {
+  await processNotice(env, {
+    userId: "ana", source: "email", dedupeSeed: "pse", sender: "BBVA@bbvanet.com.co", subject: "BBVA Net - Pagos PSE", senderVerified: true,
+    receivedAt: new Date().toISOString(),
+    body: `Cuenta terminada en: *5678 Fecha de la operación: ${today} Establecimiento: PAGO TARJETA DE CRÉDITO Valor: $300,000.00 Hora: 00:01`,
+  });
+  expect(await state()).toMatchObject({ transactions: [{ kind: "payment", counts: false }], totals: {} });
+});
+
+describe("budget and savings", () => {
+  const limits = { Mercado: 90_000_000, Hogar: 0, Restaurantes: 0, Transporte: 0, Salud: 0, Otros: 0 };
+  it("keeps the limits of earlier months", async () => {
+    await env.DB.prepare("INSERT INTO category_limits VALUES ('ana', 'Mercado', ?, 50)").bind(addMonths(month, -3)).run();
+    await api("PUT", "limits", { limits });
+    expect((await state()).limits.Mercado).toBe(90_000_000);
+    expect((await api("GET", `state?month=${addMonths(month, -1)}`)).data.limits).toEqual({ Mercado: 50 });
+  });
+  it("needs every category", async () => expect((await api("PUT", "limits", { limits: { Mercado: 1 } })).status).toBe(400));
+  it("adds and takes back a deposit", async () => {
+    const goal = (await api("POST", "goals", { name: "Viaje", icon: "flag", target: 400_000_000 })).data.id;
+    const deposit = (await api("POST", `goals/${goal}/deposits`, { amount: 29_000_000 })).data.id;
+    expect((await state()).deposits).toEqual([{ goalId: goal, month, amount: 29_000_000 }]);
+    expect((await api("DELETE", `deposits/${deposit}`, undefined, { user: "luis" })).status).toBe(404);
+    await api("DELETE", `deposits/${deposit}`);
+    expect((await state()).deposits).toEqual([]);
+  });
+});
+
+it("refuses a month in the future", async () => expect((await api("GET", `state?month=${addMonths(month, 1)}`)).status).toBe(400));
+
+describe("Google's confirmation", () => {
+  const mail = (change: object = {}) => ({
+    headers: [{ key: "authentication-results", originalKey: "", value: "mx.cloudflare.net; dkim=pass header.d=google.com" }],
+    from: { name: "Gmail Team", address: "forwarding-noreply@google.com" },
+    subject: "(#123) Gmail Forwarding Confirmation - Receive Mail from ana@gmail.example",
+    text: "To confirm: https://mail-settings.google.com/mail/vf-%5Babc%5D-xyz\nTo cancel: https://mail-settings.google.com/mail/uf-%5Babc%5D-xyz",
+    ...change,
+  }) as Parameters<typeof googleConfirmation>[0];
+
+  it("reads the link and who asked", () =>
+    expect(googleConfirmation(mail())).toEqual({ url: "https://mail-settings.google.com/mail/vf-%5Babc%5D-xyz", requestedBy: "ana@gmail.example" }));
+  it.each([
+    ["without Google's signature", { headers: [{ key: "authentication-results", originalKey: "", value: "mx.cloudflare.net; dkim=pass header.d=evil.example" }] }],
+    ["from another sender", { from: { name: "", address: "x@google.com" } }],
+    ["with a link elsewhere", { text: "https://mail-settings.google.com.evil.example/mail/vf-1 https://evil.example/mail/vf-1" }],
+    ["that only cancels", { text: "https://mail-settings.google.com/mail/uf-1" }],
+  ])("ignores one %s", (_name, change) => expect(googleConfirmation(mail(change))).toBeNull());
+});
+
+describe("push", () => {
+  it.each([["https://web.push.apple.com/abc", true], ["https://fcm.googleapis.com/fcm/send/x", true], ["https://evil.example/", false], ["https://push.apple.com.evil.example/", false], ["http://web.push.apple.com/", false]])(
+    "%s", (endpoint, expected) => expect(isPushEndpoint(endpoint)).toBe(expected));
+
+  it("sends each alert once, signed and without text", async () => {
+    const pair = (await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"])) as CryptoKeyPair;
+    const withKey = { ...env, VAPID_JWK: JSON.stringify(await crypto.subtle.exportKey("jwk", pair.privateKey)) };
+    expect(publicKey(withKey)).toHaveLength(87);
+    const calls: Request[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      calls.push(new Request(input as string, init));
+      return new Response(null, { status: 201 });
+    });
+    await api("PUT", "push", { endpoint: "https://web.push.apple.com/abc" });
+    await env.DB.prepare("INSERT INTO category_limits VALUES ('ana', 'Transporte', '2026-01', 100)").run();
+    await api("POST", "transactions", expense);
+    await pushAlerts(withKey, "ana");
+    await pushAlerts(withKey, "ana");
+    expect(calls).toHaveLength(1);
+    expect(await calls[0]!.text()).toBe("");
+    const [, header, claims, signature] = /^vapid t=([^.]+)\.([^.]+)\.([^,]+), k=/.exec(calls[0]!.headers.get("authorization")!)!;
+    const bytes = Uint8Array.from(atob(signature!.replaceAll("-", "+").replaceAll("_", "/")), (char) => char.charCodeAt(0));
+    expect(await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, pair.publicKey, bytes, new TextEncoder().encode(`${header}.${claims}`))).toBe(true);
+    expect((await api("GET", "push")).data).toMatchObject([{ title: "Te pasaste en Transporte", href: "/presupuesto" }]);
+  });
+});

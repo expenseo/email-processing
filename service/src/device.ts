@@ -1,6 +1,6 @@
 import type { Env } from "./env";
 import { sha256Hex } from "./hash";
-import { processNotice } from "./notices";
+import { notifyExtracted, processNotice } from "./notices";
 
 const MAX_REQUEST_CHARS = 10_000;
 
@@ -9,7 +9,7 @@ function error(status: number, message: string): Response {
 }
 
 /** Receives an SMS or app notification from an iPhone automation. */
-export async function handleDeviceNotice(request: Request, env: Env): Promise<Response> {
+export async function handleDeviceNotice(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   const key = /^Bearer (\S+)$/.exec(request.headers.get("authorization") ?? "")?.[1];
   const device =
     key &&
@@ -45,5 +45,6 @@ export async function handleDeviceNotice(request: Request, env: Env): Promise<Re
     senderVerified: false,
     receivedAt: received.toISOString(),
   });
+  ctx.waitUntil(notifyExtracted(env, device.user_id, result));
   return Response.json(result);
 }

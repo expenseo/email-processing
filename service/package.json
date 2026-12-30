@@ -5,18 +5,28 @@
   "type": "module",
   "packageManager": "pnpm@10.7.0",
   "scripts": {
-    "dev": "wrangler dev",
+    "dev": "pnpm build && wrangler dev",
+    "dev:web": "vite web",
+    "build": "vite build web",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit",
-    "provision": "node scripts/provision.mjs"
+    "typecheck": "tsc --noEmit && tsc --noEmit -p web",
+    "provision": "node scripts/provision.mjs",
+    "invite": "node scripts/invite.mjs",
+    "deploy": "pnpm build && wrangler deploy"
   },
   "dependencies": {
+    "@simplewebauthn/server": "^14.2.1",
     "postal-mime": "^4.3.1"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "^1.13.2",
     "@cloudflare/workers-types": "^5.20261227.1",
+    "@fontsource-variable/inter": "^6.0.2",
+    "@preact/preset-vite": "^2.10.6",
+    "@simplewebauthn/browser": "^14.2.0",
+    "preact": "^11.3.0",
     "typescript": "^7.1.2",
+    "vite": "^8.4.6",
     "vitest": "^5",
     "wrangler": "^4.177.0"
   },
