@@ -111,6 +111,14 @@ Recuerda que:
 Nunca te contactaremos solicitando tus claves o códigos de activación.`,
 };
 
+export const withdrawal: Sample = {
+  subject: "BBVA Retiro en Cajero Automatico sin Tarjeta",
+  body: `Ref: 10000001
+Estimado (a) Cliente:
+Te informamos que el día 2026-12-29 a las 18:05, realizaste un retiro sin tarjeta de la cuenta terminada en 78 por un valor de $200,000.00, a través de nuestro servicio de Cajeros Automáticos.
+Gracias por utilizar nuestros Canales Transaccionales, y como medida adicional de seguridad te recordamos la importancia de cambiar periódicamente tus claves de acceso a todos nuestros canales.`,
+};
+
 export const marketing: Sample = {
   subject: "Conoce nuestra nueva tarjeta",
   body: "BBVA: pide tu tarjeta con cupo desde $1,000,000.00. Aplican condiciones.",

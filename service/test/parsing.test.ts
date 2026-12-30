@@ -72,6 +72,19 @@ describe("bbva", () => {
     });
   });
 
+  it("reads a cardless withdrawal", () => {
+    expect(bbva.parse(text(samples.withdrawal))).toEqual({
+      kind: "withdrawal",
+      amountMinor: 20_000_000,
+      currency: "COP",
+      counterparty: "Cajeros Automáticos",
+      instrument: "account",
+      // The email shows only two digits of the account.
+      instrumentLast4: null,
+      occurredAt: "2026-12-29T18:05:00-05:00",
+    });
+  });
+
   it.each([
     ["12:05 a.m.", "00:05"],
     ["12:05 p.m.", "12:05"],

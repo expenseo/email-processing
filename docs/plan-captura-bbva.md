@@ -15,12 +15,13 @@ comercio correctos.
 
 ## Después, para completar la prueba
 
-- [ ] Agregar retiros y notificaciones de la app cuando haya ejemplos.
+- [x] Agregar el retiro sin tarjeta.
+- [ ] Agregar el retiro con tarjeta y las notificaciones de la app cuando haya ejemplos.
 - [ ] Indicar si cada tarjeta es de crédito o débito, porque el correo no lo dice.
-- [ ] Confirmar con qué dominio firma BBVA sus correos.
+- [x] Confirmar que se reconoce la firma de `bbvanet.com.co`.
 - [x] Preparar el dominio de correo y la base de datos en Cloudflare.
 - [x] Desplegar, con aprobación de Antonio. Por ahora solo recibe correos.
-- [ ] Configurar el reenvío.
+- [x] Configurar el reenvío.
 - [ ] Activar la entrada de notificaciones (`workers_dev`) y la automatización del iPhone.
 - [ ] Medir el tiempo de CPU con correos reales: el plan gratuito da 10 ms.
 - [ ] Comparar 20 avisos con los movimientos del banco.

@@ -20,10 +20,11 @@ Todo aviso se guarda antes de extraerlo. Si no se reconoce, queda como
 | BBVA Net - Pagos PSE | pago desde la cuenta |
 | Tu envío con llave fue exitoso | transferencia enviada |
 | Recibiste una transferencia | ingreso |
+| BBVA Retiro en Cajero Automatico sin Tarjeta | retiro desde la cuenta |
 | Compra No Exitosa, Pago Rechazado | se guarda como `declined`, sin transacción |
 
 Los formatos salen de correos reales. Los datos de `test/fixtures/bbva.ts` son
-inventados. Falta ver un retiro, una notificación de la app y una compra en otra
+inventados. Falta ver un retiro con tarjeta, una notificación de la app y una compra en otra
 moneda: hasta entonces quedan como `unrecognized`.
 
 BBVA no dice si la tarjeta es de crédito o débito, así que la compra se guarda
