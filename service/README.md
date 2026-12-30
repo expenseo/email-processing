@@ -1,7 +1,8 @@
 # Servicio de Expenseo
 
 Recibe los avisos del banco, los guarda y extrae cada transacción. Es un solo
-Cloudflare Worker con una base de datos D1. **Todavía no está desplegado.**
+Cloudflare Worker con una base de datos D1. La versión de prueba está desplegada y
+por ahora solo recibe correos: `POST /v1/notices` funciona únicamente en local.
 
 - **Correo:** cada usuario tiene una dirección privada y reenvía ahí los correos
   del banco desde cualquier proveedor que lo permita.

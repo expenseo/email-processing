@@ -3,13 +3,14 @@
   "name": "expenseo",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-01",
+  // Only mail is received for now. Turn this on to accept SMS and notifications.
+  "workers_dev": false,
   "observability": { "enabled": true },
   "d1_databases": [
     {
       "binding": "DB",
       "database_name": "expenseo",
-      // Placeholder: replaced with the real id when the database is created.
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "e1a593c5-4a2f-48ac-9cf8-e8428e277441",
       "migrations_dir": "migrations"
     }
   ]
