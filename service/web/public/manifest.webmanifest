@@ -1,0 +1,22 @@
+{
+  "id": "/",
+  "name": "Expenseo",
+  "short_name": "Expenseo",
+  "description": "Tus gastos se anotan solos.",
+  "lang": "es-CO",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#08070C",
+  "theme_color": "#08070C",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icon-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Anotar un gasto", "url": "/anotar" },
+    { "name": "Pagos", "url": "/pagos" }
+  ]
+}

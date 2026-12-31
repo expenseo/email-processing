@@ -1,6 +1,8 @@
 import type { Env } from "./env";
 import { sha256Hex } from "./hash";
+import { classify, merchantKey } from "./matching";
 import { parsers } from "./parsers";
+import { pushAlerts } from "./push";
 
 export interface IncomingNotice {
   userId: string;
@@ -63,30 +65,41 @@ export async function processNotice(env: Env, notice: IncomingNotice): Promise<N
     return { id: stored.id, status };
   }
 
-  const needsReview = stored.sender_verified === 0 || parsed.occurredAt === null;
-  await env.DB.batch([
+  const verified = stored.sender_verified === 1;
+  // Stored in UTC so that dates sort and compare correctly as text.
+  const occurredAt = new Date(parsed.occurredAt ?? stored.received_at).toISOString();
+  const { counts, category, payment, month, replaces } = await classify(env, notice.userId, parsed, occurredAt);
+  const id = crypto.randomUUID();
+  const statements = [
     env.DB.prepare(
       `INSERT INTO transactions
          (id, user_id, notice_id, bank, kind, amount_minor, currency, counterparty,
-          instrument, instrument_last4, occurred_at, needs_review)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          instrument, instrument_last4, occurred_at, needs_review, category, counts)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT (notice_id) DO NOTHING`,
     ).bind(
-      crypto.randomUUID(),
-      notice.userId,
-      stored.id,
-      parser.bank,
-      parsed.kind,
-      parsed.amountMinor,
-      parsed.currency,
-      parsed.counterparty,
-      parsed.instrument,
-      parsed.instrumentLast4,
-      // Stored in UTC so that dates sort and compare correctly as text.
-      new Date(parsed.occurredAt ?? stored.received_at).toISOString(),
-      needsReview ? 1 : 0,
+      id, notice.userId, stored.id, parser.bank, parsed.kind, parsed.amountMinor, parsed.currency, parsed.counterparty,
+      parsed.instrument, parsed.instrumentLast4, occurredAt, verified && parsed.occurredAt !== null ? 0 : 1, category, counts ? 1 : 0,
     ),
     env.DB.prepare("UPDATE notices SET status = 'extracted' WHERE id = ?").bind(stored.id),
-  ]);
+  ];
+  // Anyone could write an unverified notice, so it never settles a payment.
+  if (payment && verified) {
+    statements.push(
+      env.DB.prepare(
+        `INSERT INTO payment_marks (payment_id, month, transaction_id) VALUES (?, ?, ?)
+         ON CONFLICT (payment_id, month) DO UPDATE SET transaction_id = excluded.transaction_id`,
+      ).bind(payment, month, id),
+      env.DB.prepare("UPDATE payments SET merchant_key = ? WHERE id = ?").bind(merchantKey(parsed.counterparty), payment),
+      env.DB.prepare("DELETE FROM transactions WHERE id = ? AND notice_id IS NULL").bind(replaces),
+    );
+  }
+  await env.DB.batch(statements);
   return { id: stored.id, status: "extracted" };
+}
+
+/** Tells the user's phones. The notice is already saved, so a failure is only logged. */
+export async function notifyExtracted(env: Env, userId: string, notice: NoticeResult): Promise<void> {
+  if (notice.status !== "extracted") return;
+  await pushAlerts(env, userId, notice.id).catch((error) => console.error("push failed", error));
 }

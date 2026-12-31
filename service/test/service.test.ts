@@ -1,4 +1,4 @@
-import { env } from "cloudflare:test";
+import { createExecutionContext, env, waitOnExecutionContext } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import { isSignedByBank } from "../src/email";
 import { sha256Hex } from "../src/hash";
@@ -49,7 +49,9 @@ async function sendEmail({ to = ADDRESS, id = "1", subject = sample.subject, aut
     rawSize: mime.length,
     setReject: (reason: string) => { rejected = reason; },
   } as unknown as ForwardableEmailMessage;
-  await worker.email(message, env);
+  const ctx = createExecutionContext();
+  await worker.email(message, env, ctx);
+  await waitOnExecutionContext(ctx);
   return rejected;
 }
 
@@ -59,7 +61,7 @@ function sendDevice(payload: unknown, key = "ana-key") {
     headers: { authorization: `Bearer ${key}` },
     body: typeof payload === "string" ? payload : JSON.stringify(payload),
   });
-  return worker.fetch(request as never, env);
+  return worker.fetch(request as never, env, createExecutionContext());
 }
 
 describe("email", () => {
