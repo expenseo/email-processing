@@ -1,4 +1,5 @@
 import { addDays, addMonths, dayOf, daysBetween, daysIn, dueDay, localDay, monthOf } from "./dates";
+import { money } from "./format";
 import type { Payment, PaymentMark, State, Transaction } from "./types";
 
 export const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
@@ -162,10 +163,11 @@ export function alertsOf(state: State): Alert[] {
     });
   }
   const soon = addDays(state.today, 3);
-  for (const item of due) {
+  // The first days of the next month are also close at the end of this one.
+  for (const item of [...due, ...paymentsOf(state, addMonths(month, 1))]) {
     if (item.mark || item.day > soon) continue;
     alerts.push({
-      key: `payment:${month}:${item.payment.id}`, kind: "payment",
+      key: `payment:${monthOf(item.day)}:${item.payment.id}`, kind: "payment",
       at: `${addDays(item.day, -3)}T05:00:00.000Z`, amount: item.payment.amount, payment: item,
     });
   }
@@ -180,6 +182,10 @@ export function alertsOf(state: State): Alert[] {
   const order = { over: 0, near: 1, payment: 2, card: 3, category: 4 };
   return alerts.sort((a, b) => order[a.kind] - order[b.kind] || b.at.localeCompare(a.at));
 }
+
+/** What is due next month is not taken from this month's free money. */
+export const paymentText = (item: DuePayment, state: State) =>
+  `${money(item.payment.amount)}.${monthOf(item.day) === state.month ? " Ya está descontado de lo que te queda libre." : ""}`;
 
 export const hasNewAlerts = (state: State) =>
   alertsOf(state).some((alert) => !state.user.alertsSeenAt || alert.at > state.user.alertsSeenAt);

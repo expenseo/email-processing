@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { addMonths, dueDay, isDay, localDay } from "../shared/dates";
 import { money, shortMoney } from "../shared/format";
-import { alertsOf, goalMonth, hasNewAlerts, nextPayment, silence, summarize } from "../shared/summary";
+import { alertsOf, goalMonth, hasNewAlerts, nextPayment, paymentText, silence, summarize } from "../shared/summary";
 import type { State, Transaction } from "../shared/types";
 
 let next = 0;
@@ -94,6 +94,16 @@ describe("alerts", () => {
     expect(alertsOf(current).map((alert) => alert.kind)).toEqual(["payment", "category"]);
     expect(hasNewAlerts(current)).toBe(true);
     expect(hasNewAlerts({ ...current, user: { ...current.user, alertsSeenAt: "2027-01-18T19:00:00.000Z" } })).toBe(false);
+  });
+  it("lists on the 31st what is due on the 1st, without saying it is already taken away", () => {
+    const payments = [{ ...internet, day: 1, fromMonth: "2027-01" }];
+    const paid = { paymentId: "p1", month: "2027-01", transactionId: "t", manual: false, day: "2027-01-01", amount: 1 };
+    const last = state({ now: "2027-01-31T14:00:00.000Z", today: "2027-01-31", payments, marks: [paid] });
+    const [alert, ...others] = alertsOf(last);
+    expect(others).toEqual([]);
+    expect(alert).toMatchObject({ key: "payment:2027-02:p1", kind: "payment", payment: { day: "2027-02-01" } });
+    expect(paymentText(alert!.payment!, last)).toBe("$95.000.");
+    expect(alertsOf({ ...last, marks: [paid, { ...paid, month: "2027-02" }] })).toEqual([]);
   });
 });
 
