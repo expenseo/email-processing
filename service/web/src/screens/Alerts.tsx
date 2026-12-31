@@ -1,7 +1,7 @@
 import { useEffect, useState } from "preact/hooks";
 import { dayName, daysBetween, monthName, WEEKDAYS, weekday } from "../../../shared/dates";
 import { money } from "../../../shared/format";
-import { type Alert, alertsOf } from "../../../shared/summary";
+import { type Alert, alertsOf, paymentText } from "../../../shared/summary";
 import type { Prefs, State, Transaction } from "../../../shared/types";
 import { Icon, type IconName } from "../icons";
 import { Link } from "../router";
@@ -23,7 +23,7 @@ function item(alert: Alert, state: State): { icon: IconName; title: string; text
     const { payment, day } = alert.payment!;
     const days = daysBetween(state.today, day);
     const when = days < 0 ? `El ${dayName(day)} venció` : days === 0 ? "Hoy se paga" : days === 1 ? "Mañana se paga" : `El ${WEEKDAYS[weekday(day)]} se paga`;
-    return { icon: "calendar", title: `${when} ${payment.name}`, text: `${money(payment.amount)}. Ya está descontado de lo que te queda libre.`, href: "/pagos" };
+    return { icon: "calendar", title: `${when} ${payment.name}`, text: paymentText(alert.payment!, state), href: "/pagos" };
   }
   if (alert.kind === "card") {
     return { icon: "card", title: `¿La tarjeta •• ${row!.last4} es débito o crédito?`, text: "El aviso del banco no lo dice. Solo lo preguntamos una vez.", href: `/gasto/${row!.id}` };

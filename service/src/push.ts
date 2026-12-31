@@ -1,6 +1,6 @@
 import { addDays, weekday, WEEKDAYS } from "../shared/dates";
 import { money } from "../shared/format";
-import { type Alert, alertsOf } from "../shared/summary";
+import { type Alert, alertsOf, paymentText } from "../shared/summary";
 import type { State } from "../shared/types";
 import type { Env } from "./env";
 import { loadState } from "./state";
@@ -53,7 +53,7 @@ function messageOf(alert: Alert, state: State): Message | null {
   if (alert.kind === "payment" && prefs.payment && alert.payment!.day === addDays(state.today, 1)) {
     return {
       key: alert.key, title: `Mañana ${WEEKDAYS[weekday(alert.payment!.day)]} se paga ${alert.payment!.payment.name}`, href: "/pagos",
-      body: `${money(alert.amount)}. Ya está descontado de lo que te queda libre.`,
+      body: paymentText(alert.payment!, state),
     };
   }
   return null;
