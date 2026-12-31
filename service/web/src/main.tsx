@@ -3,7 +3,7 @@ import { useEffect, useState } from "preact/hooks";
 import "./app.css";
 import "./motion.css";
 import { addMonths, daysIn, firstDay, localDay, monthOf } from "../../shared/dates";
-import { CATEGORIES, type State } from "../../shared/types";
+import type { State } from "../../shared/types";
 import { Icon, type IconName } from "./icons";
 import { Pill } from "./motion";
 import { arrival, Link, navigate, usePath } from "./router";
@@ -11,6 +11,7 @@ import { Account, lastNotice } from "./screens/Account";
 import { AddExpense } from "./screens/AddExpense";
 import { Alerts } from "./screens/Alerts";
 import { Budget, Limits } from "./screens/Budget";
+import { Categories } from "./screens/Categories";
 import { Connect } from "./screens/Connect";
 import { Dashboard } from "./screens/Dashboard";
 import { Expense } from "./screens/Expense";
@@ -40,7 +41,10 @@ function pageOf(path: string, query: URLSearchParams, now: State, shown: State |
     case "gastos": return { page: <Expenses key={query.toString()} state={now} query={query} />, section: true };
     case "gasto": return { page: <Expense key={second} id={second} /> };
     case "anotar": return { page: <AddExpense state={now} /> };
-    case "presupuesto": return second === "limites" ? { page: <Limits state={now} /> } : { page: month ?? <Budget key={shown!.month} state={shown!} />, section: true };
+    case "presupuesto":
+      if (second === "limites") return { page: <Limits state={now} /> };
+      if (second === "categorias") return { page: <Categories state={now} /> };
+      return { page: month ?? <Budget key={shown!.month} state={shown!} />, section: true };
     case "pagos": return second ? { page: <PaymentForm key={second} state={now} id={second === "nuevo" ? undefined : second} /> } : { page: <Payments state={now} />, section: true };
     case "ahorro": {
       const goal = now.goals.find((item) => item.id === second);
@@ -65,12 +69,12 @@ function placeholder(name = "", month = monthOf(localDay(Date.now()))): State {
   const today = localDay(Date.now());
   const row = (id: number) => ({
     id: String(id), day: firstDay(month), time: "12:00", name: "Comercio de barrio", kind: "purchase" as const, method: "debit" as const, last4: null, amount: 9_000_000,
-    category: CATEGORIES[id % 3]!, counts: true, manual: true, review: false, bank: null, createdAt: "",
+    category: "Mercado", counts: true, manual: true, review: false, bank: null, createdAt: "",
   });
   return {
     now: new Date().toISOString(), today, month,
     user: { name, prefs: { over: false, near: false, payment: false, purchase: false }, pushKey: null, alertsSeenAt: null },
-    transactions: [0, 1, 2, 3].map(row), totals: {}, limits: { Mercado: 320_000_000 }, marks: [], cards: [], goals: [], deposits: [],
+    categories: [{ id: "c", name: "Mercado", icon: "cart" }], transactions: [0, 1, 2, 3].map(row), totals: {}, limits: { Mercado: 320_000_000 }, marks: [], cards: [], goals: [], deposits: [],
     payments: [{ id: "p", name: "Servicio", amount: 9_500_000, estimated: false, day: daysIn(month), category: null, repeats: true, fromMonth: addMonths(month, -1), untilMonth: null }],
     bank: { address: null, noticeDays: {}, lastNoticeAt: null, silenceAckAt: null, confirmation: null },
   };

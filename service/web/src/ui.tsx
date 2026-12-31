@@ -1,12 +1,13 @@
 import type { ComponentChildren } from "preact";
-import { useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { addDays, addMonths, capital, dayName, dayOf, monthName, monthOf } from "../../shared/dates";
 import { money } from "../../shared/format";
 import { spentIn } from "../../shared/summary";
-import { CATEGORIES, type Category, type Method, type Transaction } from "../../shared/types";
-import { CATEGORY_ICON, Icon, type IconName, transactionIcon } from "./icons";
+import type { Method, Transaction } from "../../shared/types";
+import { Icon, type IconName, transactionIcon } from "./icons";
 import { Pill } from "./motion";
 import { goBack, Link } from "./router";
+import { useStore } from "./store";
 
 export const METHOD_NAME: Record<Method, string> = { credit: "crédito", debit: "débito", card: "tarjeta", cash: "efectivo" };
 
@@ -42,23 +43,50 @@ export function Segments<T extends string>({ label, options, value, onChange }: 
   );
 }
 
-export function Chips<T extends string>({ legend, options, value, onChange }: { legend: string; options: readonly { value: T; icon: IconName; label: string }[]; value: T | null; onChange: (value: T) => void }) {
+export function Chips<T extends string>({ legend, options, value, onChange, children }: { legend: string; options: readonly { value: T; icon: IconName; label: string }[]; value: T | null; onChange: (value: T) => void; children?: ComponentChildren }) {
   return (
     <fieldset class="chips">
       <legend>{legend}</legend>
       <div>
         {options.map((option) => (
           <button key={option.value} type="button" class="b g" aria-pressed={option.value === value} onClick={() => onChange(option.value)}>
-            <Icon name={option.icon} />{option.label}
+            <Icon name={option.icon} /><ChipName text={option.label} />
           </button>
         ))}
+        {children}
       </div>
     </fieldset>
   );
 }
-export const CATEGORY_OPTIONS = CATEGORIES.map((value) => ({ value, icon: CATEGORY_ICON[value], label: value as string }));
-export const CategoryChips = (props: { legend: string; value: Category | null; onChange: (value: Category) => void }) =>
-  <Chips options={CATEGORY_OPTIONS} {...props} />;
+/** A long word gets smaller instead of being cut. */
+const ChipName = ({ text }: { text: string }) => {
+  const longest = Math.max(...text.split(" ").map((word) => word.length));
+  return <span class="chip" style={longest > 11 ? `font-size:${longest > 14 ? 11 : 12}px` : undefined}>{text}</span>;
+};
+
+/** Opens over the page from the bottom, and keeps what was typed behind it. */
+export function Sheet({ title, onClosed, children }: { title: string; onClosed: () => void; children: (close: () => void) => ComponentChildren }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const timer = useRef(0);
+  const close = () => dialog.current?.close();
+  useEffect(() => {
+    dialog.current?.showModal();
+    return () => clearTimeout(timer.current);
+  }, []);
+  return (
+    <dialog
+      ref={dialog} class="sheet" aria-label={title}
+      onPointerDown={(event) => event.target === dialog.current && close()}
+      // It leaves the page once it has moved out of sight.
+      onClose={() => { timer.current = window.setTimeout(onClosed, 300); }}
+    >
+      <div>
+        <header class="between"><h2 class="t21">{title}</h2><Round icon="close" label="Cerrar" onClick={close} /></header>
+        {children(close)}
+      </div>
+    </dialog>
+  );
+}
 
 export function Switch({ label, on, onChange }: { label: string; on: boolean; onChange: (on: boolean) => void }) {
   return (
@@ -130,7 +158,7 @@ export const signed = (row: Transaction) => (row.kind === "income" || row.kind =
 export function TransactionRow({ row }: { row: Transaction }) {
   return (
     <Link class="b row" href={`/gasto/${row.id}`}>
-      <span class="disc n t"><Icon name={transactionIcon(row)} /></span>
+      <span class="disc n t"><Icon name={transactionIcon(row, useStore().now?.categories ?? [])} /></span>
       <span class="two">
         <span class="e n" title={row.name}>{row.name}</span>
         <span class="e n" style={row.counts && !row.category ? "color:var(--vi)" : undefined}>{subtitle(row)}</span>

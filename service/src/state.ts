@@ -41,13 +41,17 @@ const TRANSACTIONS = `SELECT t.*, c.type AS card_type FROM transactions t
   LEFT JOIN cards c ON c.user_id = t.user_id AND c.last4 = t.instrument_last4
   WHERE t.user_id = ?`;
 
+/** In the order they were added. */
+export const categoriesOf = (env: Env, userId: string) =>
+  env.DB.prepare("SELECT id, name, icon FROM categories WHERE user_id = ? ORDER BY rowid").bind(userId);
+
 /** Everything the app shows for one month, read in a single trip to the database. */
 export async function loadState(env: Env, userId: string, month?: string): Promise<State> {
   const now = new Date().toISOString();
   const today = localDay(now);
   const shown = month ?? monthOf(today);
   const db = env.DB;
-  const [users, transactions, totals, limits, payments, marks, cards, goals, deposits, noticeDays, addresses, confirmations] =
+  const [users, transactions, totals, limits, payments, marks, cards, goals, deposits, noticeDays, addresses, confirmations, categories] =
     await db.batch<any>([
       db.prepare("SELECT * FROM users WHERE id = ?").bind(userId),
       db.prepare(`${TRANSACTIONS} AND t.occurred_at >= ? AND t.occurred_at < ? ORDER BY t.occurred_at DESC, t.created_at DESC`)
@@ -79,6 +83,7 @@ export async function loadState(env: Env, userId: string, month?: string): Promi
       ).bind(userId, startOfDay(addDays(today, -60))),
       db.prepare("SELECT address FROM ingest_addresses WHERE user_id = ? AND revoked_at IS NULL LIMIT 1").bind(userId),
       db.prepare("SELECT * FROM forwarding_requests WHERE user_id = ?").bind(userId),
+      categoriesOf(env, userId),
     ]);
 
   const user = users!.results[0];
@@ -99,6 +104,7 @@ export async function loadState(env: Env, userId: string, month?: string): Promi
       pushKey: publicKey(env),
       alertsSeenAt: user.alerts_seen_at,
     },
+    categories: categories!.results,
     transactions: transactions!.results.map(toTransaction),
     totals: Object.fromEntries(totals!.results.map((row) => [row.month, row.total])),
     limits: Object.fromEntries(limits!.results.map((row) => [row.category, row.limit_minor])),

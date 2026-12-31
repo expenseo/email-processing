@@ -1,9 +1,10 @@
 import { useState } from "preact/hooks";
 import { money } from "../../../shared/format";
-import type { Category, State } from "../../../shared/types";
+import type { State } from "../../../shared/types";
 import { goBack } from "../router";
 import { useStore } from "../store";
-import { CategoryChips, MoneyInput, Segments, SubPage, Submit } from "../ui";
+import { MoneyInput, Segments, SubPage, Submit } from "../ui";
+import { CategoryChips } from "./Categories";
 
 const METHODS = { Efectivo: "cash", Débito: "debit", Crédito: "credit" } as const;
 
@@ -11,7 +12,7 @@ export function AddExpense({ state }: { state: State }) {
   const { save } = useStore();
   const [amount, setAmount] = useState(0);
   const [method, setMethod] = useState<keyof typeof METHODS>("Efectivo");
-  const [category, setCategory] = useState<Category | null>(null);
+  const [category, setCategory] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [day, setDay] = useState(state.today);
   const [done, setDone] = useState<string | null>(null);

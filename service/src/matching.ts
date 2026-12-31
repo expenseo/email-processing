@@ -1,5 +1,4 @@
 import { daysBetween, dueDay, localDay, monthOf } from "../shared/dates";
-import type { Category } from "../shared/types";
 import type { Env } from "./env";
 import type { ParsedTransaction } from "./parsers/types";
 
@@ -17,7 +16,7 @@ export interface PaymentCandidate {
   estimated: number;
   day: number;
   merchant_key: string | null;
-  category: Category | null;
+  category: string | null;
 }
 
 const words = (text: string) => merchantKey(text).split(" ").filter((word) => word.length >= 4);
@@ -59,7 +58,7 @@ export async function classify(env: Env, userId: string, parsed: ParsedTransacti
   const payment = matchPayment(candidates!.results, key, parsed.amountMinor, day, month) as (PaymentCandidate & { manual_id: string | null }) | null;
   return {
     counts,
-    category: (rules!.results[0]?.category ?? payment?.category ?? null) as Category | null,
+    category: (rules!.results[0]?.category ?? payment?.category ?? null) as string | null,
     payment: payment?.id ?? null,
     month,
     /** Transaction the user wrote by marking the payment; the notice takes its place. */

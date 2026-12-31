@@ -13,6 +13,7 @@ const tx = (day: string, pesos: number, more: Partial<Transaction> = {}): Transa
 const state = (more: Partial<State> = {}): State => ({
   now: "2027-01-18T20:00:00.000Z", today: "2027-01-18", month: "2027-01",
   user: { name: "Ana", prefs: { over: true, near: true, payment: true, purchase: false }, pushKey: null, alertsSeenAt: null },
+  categories: [{ id: "c1", name: "Mercado", icon: "cart" }, { id: "c2", name: "Restaurantes", icon: "fork" }],
   transactions: [], totals: {}, limits: { Mercado: 90_000_000, Restaurantes: 40_000_000 },
   payments: [], marks: [], cards: [], goals: [], deposits: [],
   bank: { address: null, noticeDays: {}, lastNoticeAt: null, silenceAckAt: null, confirmation: null },

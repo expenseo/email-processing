@@ -1,11 +1,11 @@
-import { addMonths, isDay, isMonth, localDay, monthOf, startOfDay } from "../shared/dates";
-import { CATEGORIES, GOAL_ICONS, isCategory } from "../shared/types";
+import { addMonths, capital, isDay, isMonth, localDay, monthOf, startOfDay } from "../shared/dates";
+import { type Category, CATEGORY_ICONS, GOAL_ICONS, MAX_CATEGORIES, MAX_CATEGORY_NAME, sameName } from "../shared/types";
 import { handleAuth, sessionUser, signOut } from "./auth";
 import type { Env } from "./env";
 import { amount, type Body, check, HttpError, readBody, text } from "./http";
 import { merchantKey } from "./matching";
 import { isPushEndpoint, recentAlerts } from "./push";
-import { findTransactions, loadState, loadTransaction } from "./state";
+import { categoriesOf, findTransactions, loadState, loadTransaction } from "./state";
 
 const INSTRUMENTS = { cash: "cash", debit: "debit_card", credit: "credit_card" } as const;
 const isInstrument = (value: unknown): value is keyof typeof INSTRUMENTS => typeof value === "string" && Object.hasOwn(INSTRUMENTS, value);
@@ -36,10 +36,41 @@ const isOwn = async (env: Env, table: "payments" | "goals", userId: string, id: 
   return row;
 };
 
-function paymentFields(body: Body) {
+const listCategories = async (env: Env, userId: string) => (await categoriesOf(env, userId).all<Category>()).results;
+
+/** The name of a category the user has. */
+async function categoryName(env: Env, userId: string, name: unknown): Promise<string> {
+  check(typeof name === "string", "Unknown category");
+  const row = await env.DB.prepare("SELECT 1 FROM categories WHERE user_id = ? AND name = ?").bind(userId, name).first();
+  check(row, "Unknown category");
+  return name;
+}
+
+function categoryFields(body: Body, others: Category[]) {
+  const name = capital(text(body.name, "name", MAX_CATEGORY_NAME));
+  check(CATEGORY_ICONS.includes(body.icon as never), "Unknown icon");
+  check(body.limit === 0 || amount(body.limit, "limit"), "limit");
+  if (others.some((other) => sameName(other.name, name))) throw new HttpError(409, "There is another category with that name");
+  return { name, icon: body.icon as string, limit: body.limit as number };
+}
+
+/** Limit in force in a month, for a statement whose first value is the user. */
+const LIMIT_IN = (category: string, month: string) => `COALESCE((
+  SELECT limit_minor FROM category_limits WHERE user_id = ?1 AND category = ${category} AND from_month <= ${month}
+  ORDER BY from_month DESC LIMIT 1), 0)`;
+
+/** From this month on. Nothing is written while the limit stays the same. */
+const setLimit = (env: Env, userId: string, category: string, limit: number) =>
+  env.DB.prepare(
+    `INSERT INTO category_limits (user_id, category, from_month, limit_minor)
+     SELECT ?1, ?2, ?3, ?4 WHERE ${LIMIT_IN("?2", "?3")} <> ?4
+     ON CONFLICT (user_id, category, from_month) DO UPDATE SET limit_minor = excluded.limit_minor`,
+  ).bind(userId, category, thisMonth(), limit);
+
+async function paymentFields(env: Env, userId: string, body: Body) {
   check(Number.isInteger(body.day) && (body.day as number) >= 1 && (body.day as number) <= 31, "day must be from 1 to 31");
-  check(body.category === null || isCategory(body.category), "Unknown category");
-  return [text(body.name, "name"), amount(body.amount), body.estimated === true ? 1 : 0, body.day as number, body.category] as const;
+  const category = body.category === null ? null : await categoryName(env, userId, body.category);
+  return [text(body.name, "name"), amount(body.amount), body.estimated === true ? 1 : 0, body.day as number, category] as const;
 }
 
 function goalFields(body: Body) {
@@ -65,10 +96,10 @@ const routes: Record<string, (context: Context) => Promise<unknown>> = {
   },
 
   async "POST transactions"({ env, userId, body }) {
-    const { day, method, category } = body;
+    const { day, method } = body;
     check(isDay(day) && day <= localDay(Date.now()) && day >= "2020-01-01", "day must be a past date");
     check(isInstrument(method), "Unknown method");
-    check(isCategory(category), "Unknown category");
+    const category = await categoryName(env, userId, body.category);
     const id = crypto.randomUUID();
     await env.DB.prepare(
       `INSERT INTO transactions (id, user_id, kind, instrument, amount_minor, currency, counterparty, occurred_at, needs_review, category, counts)
@@ -83,18 +114,18 @@ const routes: Record<string, (context: Context) => Promise<unknown>> = {
     if (!row) throw new HttpError(404, "Not found");
     const statements = [];
     if (body.category !== undefined) {
-      check(isCategory(body.category), "Unknown category");
-      statements.push(env.DB.prepare("UPDATE transactions SET category = ?, counts = 1, needs_review = 0 WHERE id = ?").bind(body.category, id));
+      const category = await categoryName(env, userId, body.category);
+      statements.push(env.DB.prepare("UPDATE transactions SET category = ?, counts = 1, needs_review = 0 WHERE id = ?").bind(category, id));
       const key = merchantKey(row.counterparty);
       if (body.always === true && key) {
         statements.push(
           env.DB.prepare(
             `INSERT INTO merchant_rules (user_id, merchant_key, category) VALUES (?, ?, ?)
              ON CONFLICT (user_id, merchant_key) DO UPDATE SET category = excluded.category`,
-          ).bind(userId, key, body.category),
+          ).bind(userId, key, category),
           // Also the earlier ones that were still waiting for a category.
           env.DB.prepare("UPDATE transactions SET category = ? WHERE user_id = ? AND counterparty = ? AND category IS NULL AND counts = 1")
-            .bind(body.category, userId, row.counterparty),
+            .bind(category, userId, row.counterparty),
         );
       }
     }
@@ -124,9 +155,10 @@ const routes: Record<string, (context: Context) => Promise<unknown>> = {
 
   async "PUT limits"({ env, userId, body }) {
     const limits = Object.entries((body.limits ?? {}) as Body);
-    check(limits.length === CATEGORIES.length, "Every category needs a limit");
+    const names = (await listCategories(env, userId)).map((category) => category.name);
+    check(limits.length === names.length, "Every category needs a limit");
     for (const [category, limit] of limits) {
-      check(isCategory(category), "Unknown category");
+      check(names.includes(category), "Unknown category");
       check(limit === 0 || amount(limit, category), "limit");
     }
     await env.DB.batch(limits.map(([category, limit]) =>
@@ -136,13 +168,68 @@ const routes: Record<string, (context: Context) => Promise<unknown>> = {
       ).bind(userId, category, thisMonth(), limit)));
   },
 
+  async "POST categories"({ env, userId, body }) {
+    const all = await listCategories(env, userId);
+    check(all.length < MAX_CATEGORIES, `No more than ${MAX_CATEGORIES} categories`);
+    const { name, icon, limit } = categoryFields(body, all);
+    const id = crypto.randomUUID();
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO categories (id, user_id, name, icon) VALUES (?, ?, ?, ?)").bind(id, userId, name, icon),
+      setLimit(env, userId, name, limit),
+    ]);
+    return { id, name };
+  },
+
+  /** A new name reaches everything that had the old one. */
+  async "PUT categories/:id"({ env, userId, id, body }) {
+    const all = await listCategories(env, userId);
+    const old = all.find((category) => category.id === id);
+    if (!old) throw new HttpError(404, "Not found");
+    const { name, icon, limit } = categoryFields(body, all.filter((category) => category !== old));
+    const rename = (table: string) =>
+      env.DB.prepare(`UPDATE ${table} SET category = ? WHERE user_id = ? AND category = ?`).bind(name, userId, old.name);
+    await env.DB.batch([
+      env.DB.prepare("UPDATE categories SET name = ?, icon = ? WHERE id = ?").bind(name, icon, id),
+      ...(name === old.name ? [] : [
+        // An expense written without a place is called like its category.
+        env.DB.prepare("UPDATE transactions SET counterparty = ? WHERE user_id = ? AND category = ? AND counterparty = category AND kind = 'purchase' AND notice_id IS NULL")
+          .bind(name, userId, old.name),
+        ...["transactions", "merchant_rules", "category_limits", "payments"].map(rename),
+      ]),
+      setLimit(env, userId, name, limit),
+    ]);
+    return { id, name };
+  },
+
+  /** Everything it had goes to another one, limit included, so no month changes its total. */
+  async "POST categories/:id/remove"({ env, userId, id, body }) {
+    const all = await listCategories(env, userId);
+    const old = all.find((category) => category.id === id);
+    const target = all.find((category) => category.id === body.moveTo);
+    if (!old) throw new HttpError(404, "Not found");
+    check(target && target !== old, "moveTo must be another category");
+    const move = (table: string) =>
+      env.DB.prepare(`UPDATE ${table} SET category = ? WHERE user_id = ? AND category = ?`).bind(target.name, userId, old.name);
+    await env.DB.batch([
+      ...["transactions", "merchant_rules", "payments"].map(move),
+      env.DB.prepare(
+        `INSERT INTO category_limits (user_id, category, from_month, limit_minor)
+         SELECT ?1, ?3, months.month, ${LIMIT_IN("?2", "months.month")} + ${LIMIT_IN("?3", "months.month")}
+         FROM (SELECT DISTINCT from_month AS month FROM category_limits WHERE user_id = ?1 AND category IN (?2, ?3)) AS months WHERE true
+         ON CONFLICT (user_id, category, from_month) DO UPDATE SET limit_minor = excluded.limit_minor`,
+      ).bind(userId, old.name, target.name),
+      env.DB.prepare("DELETE FROM category_limits WHERE user_id = ? AND category = ?").bind(userId, old.name),
+      env.DB.prepare("DELETE FROM categories WHERE id = ?").bind(id),
+    ]);
+  },
+
   async "POST payments"({ env, userId, body }) {
     const id = crypto.randomUUID();
     const month = thisMonth();
     await env.DB.prepare(
       `INSERT INTO payments (id, user_id, name, amount_minor, estimated, day, category, from_month, until_month)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).bind(id, userId, ...paymentFields(body), month, body.repeats === false ? month : null).run();
+    ).bind(id, userId, ...await paymentFields(env, userId, body), month, body.repeats === false ? month : null).run();
     return { id };
   },
 
@@ -150,7 +237,7 @@ const routes: Record<string, (context: Context) => Promise<unknown>> = {
     const payment = await isOwn(env, "payments", userId, id);
     await env.DB.prepare(
       "UPDATE payments SET name = ?, amount_minor = ?, estimated = ?, day = ?, category = ?, until_month = ? WHERE id = ?",
-    ).bind(...paymentFields(body), body.repeats === false ? (payment.until_month ?? thisMonth()) : null, id).run();
+    ).bind(...await paymentFields(env, userId, body), body.repeats === false ? (payment.until_month ?? thisMonth()) : null, id).run();
   },
 
   /** Stops asking for it from this month on. Months already paid keep it. */

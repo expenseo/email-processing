@@ -1,5 +1,5 @@
 import { addDays, addMonths, dayOf, daysBetween, daysIn, dueDay, localDay, monthOf } from "./dates";
-import { CATEGORIES, type Category, type Payment, type PaymentMark, type State, type Transaction } from "./types";
+import type { Payment, PaymentMark, State, Transaction } from "./types";
 
 export const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
 export const spentIn = (rows: Transaction[]) => sum(rows.filter((row) => row.counts).map((row) => row.amount));
@@ -43,8 +43,8 @@ export function summarize(state: State) {
   const previous = state.transactions.filter((row) => monthOf(row.day) === previousMonth);
   const previousByNow = spentIn(previous.filter((row) => dayOf(row.day) <= day));
 
-  const byCategory = CATEGORIES.map((name) => ({
-    name,
+  const byCategory = state.categories.map(({ id, name, icon }) => ({
+    id, name, icon,
     amount: spentIn(rows.filter((row) => row.category === name)),
     before: spentIn(previous.filter((row) => row.category === name && dayOf(row.day) <= day)),
     limit: state.limits[name] ?? 0,
@@ -134,7 +134,7 @@ export interface Alert {
   /** When it became true, to tell new alerts apart. */
   at: string;
   amount: number;
-  category?: Category;
+  category?: string;
   limit?: number;
   payment?: DuePayment;
   transaction?: Transaction;
@@ -145,7 +145,7 @@ export function alertsOf(state: State): Alert[] {
   const { rows, byCategory, due, uncategorized } = summarize(state);
   const { month } = state;
   const alerts: Alert[] = [];
-  for (const { name, amount, limit } of byCategory) {
+  for (const { id, name, amount, limit } of byCategory) {
     if (!limit || amount < limit * 0.8) continue;
     const kind = amount > limit ? "over" : "near";
     let total = 0;
@@ -157,7 +157,7 @@ export function alertsOf(state: State): Alert[] {
         return kind === "over" ? total > limit : total >= limit * 0.8;
       });
     alerts.push({
-      key: `${kind}:${month}:${name}`, kind, at: crossing?.createdAt ?? state.now,
+      key: `${kind}:${month}:${id}`, kind, at: crossing?.createdAt ?? state.now,
       amount, category: name, limit, transaction: crossing,
     });
   }

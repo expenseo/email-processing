@@ -1,10 +1,10 @@
 import { useState } from "preact/hooks";
 import { addDays, addMonths, capital, dayName, dayOfMonth, monthName } from "../../../shared/dates";
 import { money, percent } from "../../../shared/format";
-import { accumulated, goalProgress, sum } from "../../../shared/summary";
+import { accumulated, goalProgress, sum, type Summary } from "../../../shared/summary";
 import type { State } from "../../../shared/types";
 import dawn from "../img/dawn.jpg";
-import { CATEGORY_ICON, Icon, transactionIcon } from "../icons";
+import { Icon, transactionIcon } from "../icons";
 import { Roll } from "../motion";
 import { Link } from "../router";
 import { useStore } from "../store";
@@ -74,11 +74,11 @@ export function Dashboard({ state }: { state: State }) {
           {summary.rows.length ? <Table state={state} rows={summary.rows.slice(0, 6)} /> : <p class="s" style="padding:28px 0">No hay movimientos en {data.name}. Las compras que avise tu banco aparecerán aquí solas.</p>}
         </section>
         <div style="grid-column:span 4;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px">
-          {summary.byCategory.map((item) => {
+          {tiles(summary.byCategory).map((item) => {
             const over = item.limit > 0 && item.amount > item.limit;
             return (
               <Link key={item.name} class="b g q" href="/presupuesto" style="border-radius:28px;padding:17px 18px;display:flex;flex-direction:column;justify-content:space-between;gap:16px;min-width:0">
-                <span class="between" style="gap:8px;font-weight:500"><span class="e">{item.name}</span><Icon name={CATEGORY_ICON[item.name]} size={20} /></span>
+                <span class="between" style="gap:8px;font-weight:500"><span class="e">{item.name}</span><Icon name={item.icon} size={20} /></span>
                 <span><span class="block" style={`font-size:${money(item.amount).length > 9 ? 22 : 26}px;font-weight:500;letter-spacing:-.04em`}>{money(item.amount)}</span>
                   <span class="block" style={`font-size:13px;line-height:1.3;text-wrap:balance;color:${over ? "var(--mal)" : "var(--ink2)"}`}>{(!over && compare(item.amount, item.before, `en ${monthName(summary.previousMonth)}`)) || leftText(item)}</span></span>
               </Link>
@@ -90,6 +90,10 @@ export function Dashboard({ state }: { state: State }) {
   );
 }
 
+/** Six fit beside the movements: the ones with the most spent. */
+const tiles = (items: Summary["byCategory"]) =>
+  items.length <= 6 ? items : [...items].sort((a, b) => b.amount - a.amount).slice(0, 6);
+
 function Table({ state, rows }: { state: State; rows: State["transactions"] }) {
   const date = (day: string) => (day === state.today ? "Hoy" : day === addDays(state.today, -1) ? "Ayer" : dayOfMonth(day));
   return (
@@ -99,7 +103,7 @@ function Table({ state, rows }: { state: State; rows: State["transactions"] }) {
         <tbody>
           {rows.map((row) => (
             <tr key={row.id}>
-              <th scope="row"><Link class="b" href={`/gasto/${row.id}`} style="display:flex;align-items:center;gap:12px;font-weight:500"><span class="disc" style="width:40px;height:40px"><Icon name={transactionIcon(row)} size={19} /></span><span class="e" style="max-width:280px">{row.name}</span></Link></th>
+              <th scope="row"><Link class="b" href={`/gasto/${row.id}`} style="display:flex;align-items:center;gap:12px;font-weight:500"><span class="disc" style="width:40px;height:40px"><Icon name={transactionIcon(row, state.categories)} size={19} /></span><span class="e" style="max-width:280px">{row.name}</span></Link></th>
               <td style={row.counts && !row.category ? "color:#C9B8FF;font-weight:550" : undefined}>{!row.counts ? subtitle(row).split(",")[0] : row.category ?? "Elegir categoría"}</td>
               <td>{capital(METHOD_NAME[row.method])}</td><td>{date(row.day)}</td><td style="font-weight:500">{signed(row)}</td>
             </tr>

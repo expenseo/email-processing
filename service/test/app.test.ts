@@ -198,6 +198,76 @@ describe("budget and savings", () => {
   });
 });
 
+describe("categories", () => {
+  const pets = { name: "Mascotas", icon: "paw", limit: 20_000_000 };
+  const idOf = async (name: string, user: "ana" | "luis" = "ana") => (await state(user)).categories.find((category) => category.name === name)!.id;
+
+  it("starts with six and adds one to the end, with its limit", async () => {
+    const { data } = await api("POST", "categories", { ...pets, name: "  mascotas " });
+    expect(data.name).toBe("Mascotas");
+    const { categories, limits } = await state();
+    expect(categories.map((category) => category.name)).toEqual(["Mercado", "Hogar", "Restaurantes", "Transporte", "Salud", "Otros", "Mascotas"]);
+    expect(limits).toEqual({ Mascotas: 20_000_000 });
+    expect((await api("POST", "transactions", { ...expense, category: "Mascotas" })).status).toBe(200);
+    expect((await state("luis")).categories).toHaveLength(6);
+  });
+  it.each([[{ name: "" }, 400], [{ name: "x".repeat(25) }, 400], [{ icon: "toString" }, 400], [{ limit: -1 }, 400], [{ limit: undefined }, 400], [{ name: "SALÚD" }, 409]])(
+    "refuses %j", async (change, status) => {
+      expect((await api("POST", "categories", { ...pets, ...change })).status).toBe(status);
+      expect((await api("PUT", `categories/${await idOf("Hogar")}`, { ...pets, ...change })).status).toBe(status);
+    });
+  it("stops at twenty", async () => {
+    for (let index = 0; index < 14; index++) expect((await api("POST", "categories", { ...pets, name: `C${index}` })).status).toBe(200);
+    expect((await api("POST", "categories", pets)).status).toBe(400);
+  });
+
+  it("carries a new name to movements, rules, payments and every limit", async () => {
+    await env.DB.prepare("INSERT INTO category_limits VALUES ('ana', 'Hogar', ?, 50), ('luis', 'Hogar', ?, 70)").bind(addMonths(month, -3), month).run();
+    await api("POST", "payments", bill);
+    await api("POST", "transactions", { ...expense, category: "Hogar", name: "" });
+    await notice("Ferretería", "10,000.00");
+    const shop = (await state()).transactions.find((row) => row.name === "Ferretería")!;
+    await api("PATCH", `transactions/${shop.id}`, { category: "Hogar", always: true });
+    await api("PUT", `categories/${await idOf("Hogar")}`, { name: "Casa", icon: "bulb", limit: 50 });
+    await notice("Ferretería", "12,000.00");
+    const after = await state();
+    expect(after.transactions.map((row) => [row.name, row.category]).sort()).toEqual([["Casa", "Casa"], ["Ferretería", "Casa"], ["Ferretería", "Casa"]]);
+    expect(after.payments[0]!.category).toBe("Casa");
+    expect(after.categories[1]).toMatchObject({ name: "Casa", icon: "bulb" });
+    expect(after.limits).toEqual({ Casa: 50 });
+    expect((await api("GET", `state?month=${addMonths(month, -1)}`)).data.limits).toEqual({ Casa: 50 });
+    expect((await state("luis")).limits).toEqual({ Hogar: 70 });
+  });
+  it("changes a limit from this month on", async () => {
+    await env.DB.prepare("INSERT INTO category_limits VALUES ('ana', 'Hogar', ?, 50)").bind(addMonths(month, -3)).run();
+    await api("PUT", `categories/${await idOf("Hogar")}`, { name: "hogar", icon: "house", limit: 0 });
+    expect((await state()).limits).toEqual({ Hogar: 0 });
+    expect((await api("GET", `state?month=${addMonths(month, -1)}`)).data.limits).toEqual({ Hogar: 50 });
+  });
+
+  it("removes one by moving all it had, without changing the budget of any month", async () => {
+    const [first, middle] = [addMonths(month, -3), addMonths(month, -1)];
+    await env.DB.prepare("INSERT INTO category_limits VALUES ('ana', 'Hogar', ?, 50), ('ana', 'Hogar', ?, 80), ('ana', 'Otros', ?, 7), ('luis', 'Hogar', ?, 70)")
+      .bind(first, month, middle, first).run();
+    await api("POST", "payments", bill);
+    await api("POST", "transactions", { ...expense, category: "Hogar" });
+    const removed = await api("POST", `categories/${await idOf("Hogar")}/remove`, { moveTo: await idOf("Otros") });
+    expect(removed.status).toBe(200);
+    expect(await state()).toMatchObject({ transactions: [{ category: "Otros" }], payments: [{ category: "Otros" }], categories: { length: 5 } });
+    const limits = async (wanted: string) => (await api("GET", `state?month=${wanted}`)).data.limits;
+    expect([await limits(first), await limits(addMonths(month, -2)), await limits(middle), await limits(month)])
+      .toEqual([{ Otros: 50 }, { Otros: 50 }, { Otros: 57 }, { Otros: 87 }]);
+    expect((await state("luis"))).toMatchObject({ limits: { Hogar: 70 }, categories: { length: 6 } });
+  });
+  it("needs another category of the same user to move to", async () => {
+    const [home, theirs] = [await idOf("Hogar"), await idOf("Hogar", "luis")];
+    for (const moveTo of [home, theirs, "none", undefined]) expect((await api("POST", `categories/${home}/remove`, { moveTo })).status).toBe(400);
+    expect((await api("POST", `categories/${theirs}/remove`, { moveTo: home })).status).toBe(404);
+    expect((await api("PUT", `categories/${theirs}`, pets)).status).toBe(404);
+    expect((await state("luis")).categories).toHaveLength(6);
+  });
+});
+
 it("refuses a month in the future", async () => expect((await api("GET", `state?month=${addMonths(month, 1)}`)).status).toBe(400));
 
 describe("Google's confirmation", () => {

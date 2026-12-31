@@ -132,7 +132,7 @@ export function StoreProvider({ children }: { children: ComponentChildren }) {
   return (
     <Context.Provider value={store}>
       {children}
-      {toast && <div key={toast} class="ex toast" role="alert" style="background:#3A3550">{toast}</div>}
+      {toast && <div key={toast} class="ex toast" role="alert" popover="manual" ref={(node) => node?.showPopover?.()} style="background:#3A3550">{toast}</div>}
     </Context.Provider>
   );
 }

@@ -2,8 +2,8 @@ import { useState } from "preact/hooks";
 import { monthName } from "../../../shared/dates";
 import { money, percent } from "../../../shared/format";
 import { sum, summarize } from "../../../shared/summary";
-import { CATEGORIES, type Category, type State } from "../../../shared/types";
-import { CATEGORY_ICON, Icon } from "../icons";
+import type { State } from "../../../shared/types";
+import { Icon } from "../icons";
 import { Roll } from "../motion";
 import { goBack, Link } from "../router";
 import { useStore } from "../store";
@@ -35,7 +35,7 @@ export function Budget({ state }: { state: State }) {
               bars={parts.map((item) => {
                 const size = Math.min(1, item.part / top);
                 return {
-                  key: item.name, tag: <Icon name={CATEGORY_ICON[item.name]} size={20} />, size,
+                  key: item.name, tag: <Icon name={item.icon} size={parts.length > 16 ? 12 : parts.length > 11 ? 15 : 20} />, size,
                   over: item.part > 1 ? (size - 1 / top) / size : 0,
                   label: item.limit ? `${item.name}, ${percent(item.amount, item.limit)} % del límite` : `${item.name}, ${money(item.amount)}, sin límite`,
                 };
@@ -51,13 +51,14 @@ export function Budget({ state }: { state: State }) {
         <div class="between"><h2 class="t21">Por categoría</h2>{current && budget > 0 && <Link class="b more" href="/presupuesto/limites">Cambiar límites</Link>}</div>
         <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:18px">
           {byCategory.map((item) => (
-            <Link key={item.name} class="b g q" href={`/gastos?q=${item.name}`} style="border-radius:24px;padding:18px;min-width:0">
-              <span class="between" style="gap:6px;font-size:14px"><span class="e">{item.name}</span><Icon name={CATEGORY_ICON[item.name]} size={18} /></span>
+            <Link key={item.name} class="b g q" href={`/gastos?q=${encodeURIComponent(item.name)}`} style="border-radius:24px;padding:18px;min-width:0">
+              <span class="between" style="gap:6px;font-size:14px"><span class="e">{item.name}</span><Icon name={item.icon} size={18} /></span>
               <span class="block" style="font-size:21px;font-weight:550;letter-spacing:-.035em;margin-top:14px">{money(item.amount)}</span>
               <span class="block" style={`font-size:13px;color:${item.limit && item.amount > item.limit ? "var(--mal)" : "var(--ink2)"}`}>{leftText(item)}</span>
             </Link>
           ))}
         </div>
+        <Link class="b g cta second" style="margin-top:10px" href="/presupuesto/categorias">Editar categorías</Link>
         {uncategorized.length > 0 && (
           <Link class="b between" href={`/gasto/${uncategorized[0]!.id}`} style="padding:16px 0 4px;min-height:44px;box-sizing:border-box;font-size:14px">
             <span>{uncategorized.length} {uncategorized.length === 1 ? "compra" : "compras"} sin categoría, {money(sum(uncategorized.map((row) => row.amount)))}</span>
@@ -76,7 +77,7 @@ export function leftText({ amount, limit }: { amount: number; limit: number }): 
 
 export function Limits({ state }: { state: State }) {
   const { save } = useStore();
-  const [limits, setLimits] = useState(() => Object.fromEntries(CATEGORIES.map((name) => [name, state.limits[name] ?? 0])) as Record<Category, number>);
+  const [limits, setLimits] = useState(() => Object.fromEntries(state.categories.map(({ name }) => [name, state.limits[name] ?? 0])));
   const [done, setDone] = useState<string | null>(null);
   const { byCategory, previousMonth } = summarize(state);
   const total = sum(Object.values(limits));
@@ -88,11 +89,11 @@ export function Limits({ state }: { state: State }) {
         <p class="s" style="margin-top:12px;font-size:14px;text-wrap:balance">Es la suma de tus límites. Rige desde {monthName(state.month)} hasta que los cambies.</p>
       </div>
       <div class="g fields">
-        {byCategory.map(({ name, amount }) => (
+        {byCategory.map(({ name, icon, amount }) => (
           <label key={name} class="field" style="min-height:64px">
-            <Icon name={CATEGORY_ICON[name]} />
+            <Icon name={icon} />
             <span style="flex:1"><span class="block" style="font-weight:500">{name}</span><span class="s block" style="font-size:13px">{amount ? `Llevas ${money(amount)}` : "Sin gastos"}</span></span>
-            <MoneyInput value={limits[name]} placeholder="$0" onChange={(value) => { setLimits({ ...limits, [name]: value }); setDone(null); }} style="width:120px;flex:none;font-weight:550" aria-label={`Límite de ${name}`} />
+            <MoneyInput value={limits[name] ?? 0} placeholder="$0" onChange={(value) => { setLimits({ ...limits, [name]: value }); setDone(null); }} style="width:120px;flex:none;font-weight:550" aria-label={`Límite de ${name}`} />
           </label>
         ))}
       </div>

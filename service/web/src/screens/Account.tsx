@@ -58,6 +58,9 @@ export function Account({ state }: { state: State }) {
           </div>
         </section>
       )}
+      <Link class="b g row" href="/presupuesto/categorias" style="gap:14px;border-radius:24px;padding:12px 18px;box-sizing:border-box;margin-top:20px">
+        <Icon name="pie" /><span class="two"><span>Tus categorías</span><span class="e">{state.categories.map((category) => category.name).join(", ")}</span></span><Icon name="right" size={17} />
+      </Link>
       <Install />
       <div class="push" />
       <button type="button" class="b quiet" onClick={async () => { await call("POST", "auth/logout").catch(() => {}); signedOut(); }}>Cerrar sesión</button>

@@ -252,12 +252,13 @@ export function TodayTile({ data, style = "" }: { data: Data; style?: string }) 
 }
 
 export function TopCategories({ data, style = "" }: { data: Data; style?: string }) {
+  const names = data.top.some((item) => item.name.length > 12) ? 112 : 88;
   return (
     <section class="w az" style={`padding:22px 24px 26px;${style}`}>
       <div class="between" style="margin-bottom:14px"><h2 class="t17">Gastos principales</h2><Link class="b more" href="/presupuesto">Ver todos</Link></div>
       <div style="display:flex;flex-direction:column;gap:14px">
         {data.top.map((item) => (
-          <div key={item.name} style="display:grid;grid-template-columns:88px minmax(0,1fr) 46px;gap:10px;align-items:center;font-size:14px">
+          <div key={item.name} style={`display:grid;grid-template-columns:${names}px minmax(0,1fr) 46px;gap:10px;align-items:center;font-size:14px`}>
             <span class="e n">{item.name}</span>
             <span class="hbar"><span style={`width:${Math.min(100, item.percent)}%;background:${item.over ? "var(--mal)" : "linear-gradient(90deg,#2F80D0,#A9D6FF)"}`} /></span>
             <span class="n" style={`justify-self:end;white-space:nowrap;font-weight:500;color:${item.over ? "var(--mal)" : "var(--ink)"}`}>{item.percent} %</span>

@@ -2,12 +2,12 @@ import { useState } from "preact/hooks";
 import { addMonths, dayName, dueDay, monthName, monthOf } from "../../../shared/dates";
 import { money } from "../../../shared/format";
 import { type DuePayment, nextPayment, spentIn, summarize } from "../../../shared/summary";
-import type { Category, State } from "../../../shared/types";
+import type { State } from "../../../shared/types";
 import { Icon } from "../icons";
 import { Roll } from "../motion";
 import { goBack, Link } from "../router";
 import { useStore } from "../store";
-import { CATEGORY_OPTIONS, DateBadge, joinClass, MoneyInput, Round, SubPage, Submit, Switch } from "../ui";
+import { DateBadge, joinClass, MoneyInput, Round, SubPage, Submit, Switch } from "../ui";
 import { creditDue, dueText } from "./home-data";
 
 const shortDay = (day: string) => dayName(day).slice(0, 3);
@@ -118,7 +118,7 @@ export function PaymentForm({ state, id }: { state: State; id?: string }) {
   const [name, setName] = useState(old?.name ?? "");
   const [amount, setAmount] = useState(old?.amount ?? 0);
   const [day, setDay] = useState(old?.day ?? Number(state.today.slice(8)));
-  const [category, setCategory] = useState<Category | "">(old?.category ?? "");
+  const [category, setCategory] = useState(old?.category ?? "");
   const [estimated, setEstimated] = useState(old?.estimated ?? false);
   const [repeats, setRepeats] = useState(old?.repeats ?? true);
   const ready = name.trim() !== "" && amount > 0;
@@ -138,9 +138,9 @@ export function PaymentForm({ state, id }: { state: State; id?: string }) {
           </select>
         </label>
         <label class="field"><span>Categoría</span>
-          <select value={category} onChange={(event) => setCategory(event.currentTarget.value as Category)}>
+          <select value={category} onChange={(event) => setCategory(event.currentTarget.value)}>
             <option value="">Elegir</option>
-            {CATEGORY_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+            {state.categories.map((item) => <option key={item.id} value={item.name}>{item.name}</option>)}
           </select>
         </label>
         <div class="field"><span>Se repite cada mes</span><Switch label="Se repite cada mes" on={repeats} onChange={setRepeats} /></div>

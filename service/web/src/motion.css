@@ -79,7 +79,7 @@ html:is([data-nav=push], [data-nav=pop], [data-nav=up], [data-nav=down])::view-t
 /* Touch: down at once, back with a spring. */
 .b { transition: transform .5s var(--spring), background-color .2s, filter .3s; }
 .b:active { transform: scale(.95); transition-duration: .09s; transition-timing-function: ease-out; }
-.b.row:active, .b.w:active { transform: scale(.975); }
+.b.row:active, .b.field:active, .b.w:active { transform: scale(.975); }
 .b:is(.g, .p, .lg, .w):active { filter: brightness(1.22); }
 .round:active { transform: scale(.88); }
 .ex a, .ex button { touch-action: manipulation; }
@@ -119,6 +119,22 @@ html:is([data-nav=push], [data-nav=pop], [data-nav=up], [data-nav=down])::view-t
 
 .back :is(.bar, .limit, .tick, .column, .wipe, .days span, .hbar > span) { animation: none; }
 
+/* A sheet comes up with a spring and leaves faster than it came. */
+.sheet, .sheet::backdrop { transition: transform .28s var(--glide), opacity .28s ease-out, overlay .28s allow-discrete, display .28s allow-discrete; }
+.sheet { transform: translateY(100%); animation: none !important; }
+.sheet::backdrop { opacity: 0; }
+.sheet[open] { transform: none; transition-duration: .5s; }
+.sheet[open]::backdrop { opacity: 1; transition-duration: .4s; }
+@starting-style {
+  .sheet[open] { transform: translateY(100%); }
+  .sheet[open]::backdrop { opacity: 0; }
+}
+@media (min-width: 900px) {
+  .sheet { transform: translateY(20px) scale(.96); opacity: 0; }
+  .sheet[open] { opacity: 1; }
+  @starting-style { .sheet[open] { transform: translateY(20px) scale(.96); opacity: 0; } }
+}
+
 /* Answers to what was done. */
 .switch > span > span { transition: transform .45s var(--spring), width .2s var(--out); }
 .switch:active > span > span { width: 31px; }
@@ -156,6 +172,9 @@ html:is([data-nav=push], [data-nav=pop], [data-nav=up], [data-nav=down])::view-t
 @keyframes drift { to { translate: 0 110px; scale: 1.06 } }
 
 @media (prefers-reduced-motion: reduce) {
+  .ex .sheet { transform: none; opacity: 0; }
+  .ex .sheet[open] { opacity: 1; }
+  @starting-style { .ex .sheet[open] { transform: none; opacity: 0; } }
   ::view-transition-group(*) { animation: none !important; }
   ::view-transition-old(*), ::view-transition-new(*) { animation: .18s ease both fade-in !important; }
   ::view-transition-old(*) { animation-name: fade-out !important; }

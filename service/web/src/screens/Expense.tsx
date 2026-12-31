@@ -1,10 +1,11 @@
 import { useEffect, useState } from "preact/hooks";
 import { capital, dayName, monthName } from "../../../shared/dates";
-import type { Category, Transaction } from "../../../shared/types";
+import type { Transaction } from "../../../shared/types";
 import { Icon } from "../icons";
 import { goBack } from "../router";
 import { ApiError, call, useStore } from "../store";
-import { CategoryChips, METHOD_NAME, Segments, signed, SubPage, Submit, Switch } from "../ui";
+import { METHOD_NAME, Segments, signed, SubPage, Submit, Switch } from "../ui";
+import { CategoryChips } from "./Categories";
 
 const TITLES: Record<Transaction["kind"], string> = {
   purchase: "Compra", payment: "Pago", transfer: "Transferencia", withdrawal: "Retiro", income: "Ingreso", refund: "Reembolso",
@@ -38,7 +39,7 @@ export function Expense({ id }: { id: string }) {
     return transaction && { transaction, notice: null };
   });
   const [missing, setMissing] = useState(false);
-  const [category, setCategory] = useState<Category | null>(found?.transaction.category ?? null);
+  const [category, setCategory] = useState<string | null>(found?.transaction.category ?? null);
   const [always, setAlways] = useState(true);
   const [done, setDone] = useState<string | null>(null);
   const load = () => call<NonNullable<typeof found>>("GET", `transactions/${id}`).then((result) => {

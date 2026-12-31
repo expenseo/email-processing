@@ -40,6 +40,10 @@ tanto cuenta como débito.
 ## Cómo cuenta la app
 
 - El presupuesto es la suma de los límites por categoría.
+- Cada usuario empieza con seis categorías y puede agregar, cambiar o quitar las que
+  quiera, hasta 20. Las demás tablas guardan el nombre, así que cambiarlo actualiza
+  también movimientos, reglas, límites y pagos. Al quitar una, todo pasa a otra
+  categoría, incluido su límite, y el presupuesto de cada mes queda igual.
 - Una compra con crédito cuenta el día de la compra. Pagar la tarjeta no la suma
   otra vez.
 - Retiros e ingresos no cuentan como gasto.
