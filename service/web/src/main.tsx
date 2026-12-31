@@ -17,6 +17,7 @@ import { Dashboard } from "./screens/Dashboard";
 import { Expense } from "./screens/Expense";
 import { Expenses } from "./screens/Expenses";
 import { Home } from "./screens/Home";
+import { LoanDetail, LoanForm, Loans } from "./screens/Loans";
 import { PaymentForm, Payments } from "./screens/Payments";
 import { GoalForm, Savings, SetAside } from "./screens/Savings";
 import { Silent } from "./screens/Silent";
@@ -32,6 +33,9 @@ const SECTIONS: { href: string; name: string; icon: IconName }[] = [
   { href: "/ahorro", name: "Ahorro", icon: "flag" },
 ];
 
+/** Only beside the page: the bottom menu of the phone has no room for it. */
+const WIDE_SECTIONS = [...SECTIONS, { href: "/prestamos", name: "Préstamos", icon: "person" as const }];
+
 /** The page of a path, and whether it is a section with the bottom menu. */
 function pageOf(path: string, query: URLSearchParams, now: State, shown: State | null, wide: boolean): { page: ComponentChildren; section?: boolean } {
   const [first = "", second = "", third = ""] = path.split("/").slice(1);
@@ -46,6 +50,13 @@ function pageOf(path: string, query: URLSearchParams, now: State, shown: State |
       if (second === "categorias") return { page: <Categories state={now} /> };
       return { page: month ?? <Budget key={shown!.month} state={shown!} />, section: true };
     case "pagos": return second ? { page: <PaymentForm key={second} state={now} id={second === "nuevo" ? undefined : second} /> } : { page: <Payments state={now} />, section: true };
+    case "prestamos": {
+      if (second === "nuevo") return { page: <LoanForm state={now} from={query.get("de")} /> };
+      if (!second) return { page: <Loans state={now} /> };
+      const loan = now.loans.find((item) => item.id === second);
+      if (!loan) return { page: <NotFound /> };
+      return { page: third === "editar" ? <LoanForm key={second} state={now} loan={loan} /> : <LoanDetail key={second} state={now} loan={loan} /> };
+    }
     case "ahorro": {
       const goal = now.goals.find((item) => item.id === second);
       if (second === "nueva") return { page: <GoalForm /> };
@@ -69,12 +80,12 @@ function placeholder(name = "", month = monthOf(localDay(Date.now()))): State {
   const today = localDay(Date.now());
   const row = (id: number) => ({
     id: String(id), day: firstDay(month), time: "12:00", name: "Comercio de barrio", kind: "purchase" as const, method: "debit" as const, last4: null, amount: 9_000_000,
-    category: "Mercado", counts: true, manual: true, review: false, reversed: false, bank: null, createdAt: "",
+    category: "Mercado", counts: true, manual: true, review: false, reversed: false, bank: null, createdAt: "", loan: null,
   });
   return {
     now: new Date().toISOString(), today, month,
     user: { name, prefs: { over: false, near: false, payment: false, purchase: false }, pushKey: null, alertsSeenAt: null },
-    categories: [{ id: "c", name: "Mercado", icon: "cart" }], transactions: [0, 1, 2, 3].map(row), totals: {}, limits: { Mercado: 320_000_000 }, marks: [], cards: [], goals: [], deposits: [],
+    categories: [{ id: "c", name: "Mercado", icon: "cart" }], transactions: [0, 1, 2, 3].map(row), totals: {}, limits: { Mercado: 320_000_000 }, marks: [], cards: [], goals: [], deposits: [], loans: [],
     payments: [{ id: "p", name: "Servicio", amount: 9_500_000, estimated: false, day: daysIn(month), category: null, repeats: true, fromMonth: addMonths(month, -1), untilMonth: null }],
     bank: { address: null, noticeDays: {}, lastNoticeAt: null, silenceAckAt: null, confirmation: null },
   };
@@ -131,7 +142,7 @@ function Shell({ path, wide, section, state, children }: { path: string; wide: b
         <div style="font-size:23px;font-weight:600;letter-spacing:-.045em;padding:0 14px">Expenseo</div>
         <nav aria-label="Secciones">
           <Pill value={path} />
-          {SECTIONS.map(({ href, name, icon }) => <Link key={href} class="b" href={href} aria-current={active(href) ? "page" : undefined}><Icon name={icon} />{name}</Link>)}
+          {WIDE_SECTIONS.map(({ href, name, icon }) => <Link key={href} class="b" href={href} aria-current={active(href) ? "page" : undefined}><Icon name={icon} />{name}</Link>)}
         </nav>
         {state && (
           <div style="margin-top:auto;display:flex;flex-direction:column;gap:14px">

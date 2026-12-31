@@ -8,6 +8,7 @@ import { Roll } from "../motion";
 import { goBack, Link } from "../router";
 import { useStore } from "../store";
 import { DateBadge, joinClass, MoneyInput, Round, SubPage, Submit, Switch } from "../ui";
+import { LoansLink } from "./Loans";
 import { creditDue, dueText } from "./home-data";
 
 const shortDay = (day: string) => dayName(day).slice(0, 3);
@@ -41,6 +42,7 @@ export function Payments({ state }: { state: State }) {
         </section>
       )}
       <CreditCards state={state} />
+      <LoansLink state={state} style="margin:20px 20px 0" />
       {confirmed.length > 0 && (
         <section style="padding:22px 20px 0">
           <h2 class="s" style="margin-bottom:4px;font-size:14px;font-weight:400">Pagado</h2>

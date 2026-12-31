@@ -1,9 +1,15 @@
 import { addDays, addMonths, dayOf, daysBetween, daysIn, dueDay, localDay, monthOf } from "./dates";
 import { money } from "./format";
-import type { Payment, PaymentMark, State, Transaction } from "./types";
+import type { Loan, Payment, PaymentMark, State, Transaction } from "./types";
 
 export const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
 export const spentIn = (rows: Transaction[]) => sum(rows.filter((row) => row.counts).map((row) => row.amount));
+
+/** What is still missing of a loan. */
+export const owed = (loan: Loan) => loan.amount - sum(loan.repayments.map((repayment) => repayment.amount));
+/** Loans not paid yet: first the ones due sooner, and last the ones without a date. */
+export const openLoans = (state: State) =>
+  state.loans.filter((loan) => owed(loan) > 0).sort((a, b) => (a.due ?? "9999").localeCompare(b.due ?? "9999"));
 
 export interface DuePayment {
   payment: Payment;
@@ -131,13 +137,14 @@ export function goalMonth(today: string, remaining: number, monthly: number): st
 
 export interface Alert {
   key: string;
-  kind: "over" | "near" | "payment" | "category" | "card";
+  kind: "over" | "near" | "payment" | "loan" | "category" | "card";
   /** When it became true, to tell new alerts apart. */
   at: string;
   amount: number;
   category?: string;
   limit?: number;
   payment?: DuePayment;
+  loan?: Loan;
   transaction?: Transaction;
 }
 
@@ -171,6 +178,10 @@ export function alertsOf(state: State): Alert[] {
       at: `${addDays(item.day, -3)}T05:00:00.000Z`, amount: item.payment.amount, payment: item,
     });
   }
+  for (const loan of openLoans(state)) {
+    if (!loan.due || loan.due > state.today) continue;
+    alerts.push({ key: `loan:${loan.id}:${loan.due}`, kind: "loan", at: `${loan.due}T05:00:00.000Z`, amount: owed(loan), loan });
+  }
   for (const row of uncategorized) {
     alerts.push({ key: `category:${row.id}`, kind: "category", at: row.createdAt, amount: row.amount, transaction: row });
   }
@@ -179,7 +190,7 @@ export function alertsOf(state: State): Alert[] {
   for (const [last4, row] of unknown) {
     alerts.push({ key: `card:${last4}`, kind: "card", at: row.createdAt, amount: row.amount, transaction: row });
   }
-  const order = { over: 0, near: 1, payment: 2, card: 3, category: 4 };
+  const order = { over: 0, near: 1, payment: 2, loan: 3, card: 4, category: 5 };
   return alerts.sort((a, b) => order[a.kind] - order[b.kind] || b.at.localeCompare(a.at));
 }
 

@@ -10,7 +10,7 @@ let direction: Direction = "first";
 export const arrival = () => direction;
 
 const SECTIONS = ["/", "/gastos", "/presupuesto", "/pagos", "/ahorro"];
-const SHEETS = ["/anotar", "/pagos/nuevo", "/ahorro/nueva", "/presupuesto/limites"];
+const SHEETS = ["/anotar", "/pagos/nuevo", "/prestamos/nuevo", "/ahorro/nueva", "/presupuesto/limites"];
 const here = () => location.pathname + location.search;
 const pathOf = (url: string) => url.split("?")[0]!;
 

@@ -49,6 +49,7 @@ const PATHS = {
   ticket: "M3.500 6.500h17V10a2 2 0 0 0 0 4v3.500h-17V14a2 2 0 0 0 0-4zM14.500 6.500v2M14.500 11v2M14.500 15.500v2",
   music: "M9 17.500V5l11-2v12.500M6.500 20A2.500 2.500 0 1 0 6.500 15a2.500 2.500 0 0 0 0 5zM17.500 18a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5z",
   game: "M7.500 7h9a5 5 0 0 1 4.900 4l.6 4.200a2.500 2.500 0 0 1-4.500 1.800L16 15H8l-1.500 2A2.500 2.500 0 0 1 2 15.200L2.600 11a5 5 0 0 1 4.900-4zM8 9.500v3M6.500 11h3M15 11h.01M17.500 11h.01",
+  person: "M12 11.5a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4.500 20.500c.6-4 3.600-6 7.500-6s6.900 2 7.500 6",
   incoming: "M12 4v12M6.5 11l5.5 5.500L17.5 11M5 20h14",
 } as const;
 export type IconName = keyof typeof PATHS;
@@ -64,7 +65,7 @@ export const GOAL_ICON_NAMES: Record<GoalIcon, string> = {
 };
 
 export const transactionIcon = (row: Transaction, categories: Category[]): IconName =>
-  row.kind === "income" || row.kind === "refund" ? "incoming"
+  row.loan ? "person" : row.kind === "income" || row.kind === "refund" ? "incoming"
     : row.kind === "withdrawal" ? "cash"
       : row.category ? categories.find((category) => category.name === row.category)?.icon ?? "dots" : row.counts ? "ask" : "receipt";
 

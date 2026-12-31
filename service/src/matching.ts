@@ -1,4 +1,4 @@
-import { daysBetween, dueDay, localDay, monthOf } from "../shared/dates";
+import { addDays, daysBetween, dueDay, localDay, monthOf } from "../shared/dates";
 import type { Env } from "./env";
 import type { Declined, ParsedTransaction } from "./parsers/types";
 
@@ -56,6 +56,21 @@ export async function findReversed(env: Env, userId: string, declined: NonNullab
   ).all<{ id: string; counterparty: string }>();
   const key = merchantKey(declined.counterparty);
   return results.find((row) => merchantKey(row.counterparty) === key)?.id ?? null;
+}
+
+/**
+ * The loan written by hand that this transfer gave: same value, a day apart at
+ * most, and a name that the person's bank name also has.
+ */
+export async function findLoan(env: Env, userId: string, parsed: ParsedTransaction, occurredAt: string): Promise<string | null> {
+  if (parsed.kind !== "transfer") return null;
+  const day = localDay(occurredAt);
+  const { results } = await env.DB.prepare(
+    `SELECT id, person FROM loans
+     WHERE user_id = ? AND transaction_id IS NULL AND amount_minor = ? AND day BETWEEN ? AND ? ORDER BY created_at`,
+  ).bind(userId, parsed.amountMinor, addDays(day, -1), addDays(day, 1)).all<{ id: string; person: string }>();
+  const names = merchantKey(parsed.counterparty).split(" ");
+  return results.find(({ person }) => merchantKey(person).split(" ").some((name) => name.length >= 3 && names.includes(name)))?.id ?? null;
 }
 
 /** What the user already decided about a transaction like this one. */

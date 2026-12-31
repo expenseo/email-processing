@@ -8,7 +8,7 @@ import worker from "../src/index";
 import { matchPayment } from "../src/matching";
 import { processNotice } from "../src/notices";
 import { isPushEndpoint, publicKey, pushAlerts } from "../src/push";
-import { declinedPurchase, purchase } from "./fixtures/bbva";
+import { declinedPurchase, purchase, received, sent } from "./fixtures/bbva";
 
 const ORIGIN = "https://expenseo.example";
 const TOKEN = { ana: "a".repeat(64), luis: "b".repeat(64) };
@@ -377,5 +377,88 @@ describe("push", () => {
     const bytes = Uint8Array.from(atob(signature!.replaceAll("-", "+").replaceAll("_", "/")), (char) => char.charCodeAt(0));
     expect(await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, pair.publicKey, bytes, new TextEncoder().encode(`${header}.${claims}`))).toBe(true);
     expect((await api("GET", "push")).data).toMatchObject([{ title: "Te pasaste en Transporte", href: "/presupuesto" }]);
+  });
+});
+
+describe("loans", () => {
+  const transfer = (counterparty: string, pesos: string, sample = sent, verified = true) =>
+    processNotice(env, {
+      userId: "ana", source: "email", dedupeSeed: counterparty + pesos, sender: "BBVA@bbvanet.com.co", subject: sample.subject, senderVerified: verified,
+      receivedAt: new Date().toISOString(),
+      body: sample.body.replace("PERSONA EJEMPLO", counterparty).replace("1.234.000,00", pesos).replace("2.345.678,00", pesos)
+        .replace("2026/12/27 13:40", `${today.replaceAll("-", "/")} 00:01`).replace("28/12/2026 10:13 a.m.", `${today.split("-").reverse().join("/")} 00:02 a.m.`),
+    });
+  const byHand = { person: "Ricardo", amount: 2_400_000, day: today, due: addDays(today, 1) };
+
+  it("takes a transfer out of the budget, and puts it back when it was not a loan", async () => {
+    await transfer("RICARDO PEREZ", "24.000,00");
+    const { id: transactionId } = (await state()).transactions[0]!;
+    expect((await state()).totals).toEqual({ [month]: 2_400_000 });
+    const { id } = (await api("POST", "loans", { person: "Ricardo", due: addDays(today, 1), transactionId })).data;
+    expect(await state()).toMatchObject({
+      totals: {}, transactions: [{ counts: false, loan: { id, person: "Ricardo" } }],
+      loans: [{ id, person: "Ricardo", amount: 2_400_000, day: today, due: addDays(today, 1), transactionId, repayments: [] }],
+    });
+    expect((await api("POST", "loans", { person: "Ricardo", due: null, transactionId })).status).toBe(409);
+    expect((await api("PATCH", `transactions/${transactionId}`, { counts: true })).status).toBe(409);
+    await api("DELETE", `loans/${id}`);
+    expect(await state()).toMatchObject({ totals: { [month]: 2_400_000 }, transactions: [{ loan: null }], loans: [] });
+  });
+  it("leaves the payment it had settled as unpaid", async () => {
+    await api("POST", "payments", bill);
+    await notice("Internet", "95,000.00");
+    const { id: transactionId } = (await state()).transactions[0]!;
+    await api("POST", "loans", { person: "Ricardo", due: null, transactionId });
+    expect(await state()).toMatchObject({ marks: [], totals: {} });
+  });
+  it("does not delete the expense of a loan", async () => {
+    const { id } = (await api("POST", "transactions", expense)).data;
+    await api("POST", "loans", { person: "Ricardo", due: null, transactionId: id });
+    expect((await api("DELETE", `transactions/${id}`)).status).toBe(404);
+  });
+  it.each([
+    ["the same person", "RICARDO PEREZ", "24.000,00", true, {}],
+    ["another person", "MARIA PEREZ", "24.000,00", true, { [month]: 2_400_000 }],
+    ["another value", "RICARDO PEREZ", "25.000,00", true, { [month]: 2_500_000 }],
+    ["an unverified notice", "RICARDO PEREZ", "24.000,00", false, { [month]: 2_400_000 }],
+  ] as const)("with a loan written before its notice, looks at %s", async (_, counterparty, pesos, verified, totals) => {
+    await api("POST", "loans", byHand);
+    expect(await state()).toMatchObject({ totals: {}, transactions: [] });
+    await transfer(counterparty, pesos, sent, verified);
+    const after = await state();
+    expect(after.totals).toEqual(totals);
+    expect(after.loans).toHaveLength(1);
+    expect(after.loans[0]!.transactionId !== null).toBe(!Object.keys(totals).length);
+  });
+  it("is paid in parts, by hand and with money that came in", async () => {
+    const { id } = (await api("POST", "loans", byHand)).data;
+    const { id: part } = (await api("POST", `loans/${id}/repayments`, { amount: 1_000_000 })).data;
+    expect((await api("POST", `loans/${id}/repayments`, { amount: 1_400_001 })).status).toBe(400);
+    await transfer("", "20.000,00", received);
+    const { id: transactionId } = (await state()).transactions[0]!;
+    expect((await api("POST", `loans/${id}/repayments`, { transactionId })).status).toBe(200);
+    // Only what was missing, and it is not spending.
+    expect(await state()).toMatchObject({
+      totals: {}, transactions: [{ kind: "income", loan: { id } }],
+      loans: [{ repayments: expect.arrayContaining([expect.objectContaining({ amount: 1_400_000, transactionId })]) }],
+    });
+    expect((await api("POST", `loans/${id}/repayments`, { amount: 1 })).status).toBe(400);
+    await api("DELETE", `repayments/${part}`);
+    expect((await state()).loans[0]!.repayments).toHaveLength(1);
+    expect((await api("DELETE", `loans/${id}`)).status).toBe(200);
+    expect(await state()).toMatchObject({ loans: [], transactions: [{ loan: null }] });
+  });
+  it.each([{ person: " " }, { amount: 0 }, { day: addDays(today, 1) }, { due: addDays(today, -1) }, { due: "ayer" }, { due: undefined }])(
+    "refuses %j", async (change) => expect((await api("POST", "loans", { ...byHand, ...change })).status).toBe(400));
+  it("belongs to its user", async () => {
+    const { id } = (await api("POST", "loans", byHand)).data;
+    const { id: part } = (await api("POST", `loans/${id}/repayments`, { amount: 1 })).data;
+    const { id: transactionId } = (await api("POST", "transactions", expense)).data;
+    const luis = { user: "luis" } as const;
+    for (const [method, path, body] of [
+      ["PUT", `loans/${id}`, byHand], ["DELETE", `loans/${id}`], ["POST", `loans/${id}/repayments`, { amount: 1 }],
+      ["DELETE", `repayments/${part}`], ["POST", "loans", { ...byHand, transactionId }],
+    ] as const) expect([path, (await api(method, path, body, luis)).status]).toEqual([path, 404]);
+    expect((await state("luis")).loans).toEqual([]);
   });
 });

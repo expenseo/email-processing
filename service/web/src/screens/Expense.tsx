@@ -2,10 +2,11 @@ import { useEffect, useState } from "preact/hooks";
 import { capital, dayName, monthName } from "../../../shared/dates";
 import type { Transaction } from "../../../shared/types";
 import { Icon } from "../icons";
-import { goBack } from "../router";
+import { goBack, Link } from "../router";
 import { ApiError, call, useStore } from "../store";
 import { METHOD_NAME, Segments, signed, SubPage, Submit, Switch } from "../ui";
 import { CategoryChips } from "./Categories";
+import { LoanOf, RepaymentPicker } from "./Loans";
 
 const TITLES: Record<Transaction["kind"], string> = {
   purchase: "Compra", payment: "Pago", transfer: "Transferencia", withdrawal: "Retiro", income: "Ingreso", refund: "Reembolso",
@@ -56,6 +57,8 @@ export function Expense({ id }: { id: string }) {
   const { transaction: row, notice } = found;
   const income = row.kind === "income" || row.kind === "refund";
   const reversed = row.reversed && !row.counts;
+  // Nothing to classify in what came in, was given back or was lent.
+  const settled = income || reversed || row.loan !== null;
   const text = signed(row);
 
   const finish = async (result: unknown, message: string) => {
@@ -73,7 +76,8 @@ export function Expense({ id }: { id: string }) {
         {!row.counts && <div style="margin-top:10px;font-size:14px">{reversed ? "El banco la reversó. No cuenta en tu presupuesto" : "No cuenta en tu presupuesto"}</div>}
       </div>
       {row.method === "card" && row.last4 && <CardType last4={row.last4} onSaved={load} />}
-      {!income && !reversed && (
+      {row.loan ? <LoanOf row={row} /> : row.kind === "income" && <RepaymentPicker row={row} onSaved={load} />}
+      {!settled && (
         <>
           <CategoryChips legend="¿En qué categoría va?" value={category} onChange={(value) => { setCategory(value); setDone(null); }} />
           {!row.manual && (
@@ -92,13 +96,14 @@ export function Expense({ id }: { id: string }) {
         </section>
       )}
       <div class="push" />
-      {!income && !reversed && (
+      {!settled && (
         <Submit
           text={category ? `Guardar en ${category}` : "Elige una categoría"} done={done} disabled={!category}
           onSubmit={async () => finish(await save("PATCH", `transactions/${id}`, { category, always: always && !row.manual }), `Guardado en ${category}`)}
         />
       )}
-      {row.manual ? (
+      {!settled && <Link class="b quiet" href={`/prestamos/nuevo?de=${row.id}`}>Fue un préstamo</Link>}
+      {row.loan ? null : row.manual ? (
         <button type="button" class="b quiet" onClick={async () => { if (await save("DELETE", `transactions/${id}`)) goBack("/gastos"); }}>Borrar este gasto</button>
       ) : !income && (
         <button type="button" class="b quiet" onClick={async () => { if (await save("PATCH", `transactions/${id}`, { counts: !row.counts })) goBack("/gastos"); }}>
