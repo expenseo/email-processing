@@ -1,5 +1,5 @@
 import { parseAmountToCents } from "../money";
-import type { BankParser, Instrument, TransactionKind } from "./types";
+import type { BankParser, Declined, Instrument, TransactionKind } from "./types";
 
 interface Format {
   /** Start of the subject. It is the only place that says what happened. */
@@ -62,6 +62,10 @@ const FORMATS: Format[] = [
 ];
 
 const DECLINED = /^(?:compra no exitosa|pago rechazado)/i;
+const DECLINED_PURCHASE: Format["fields"] = {
+  ...operation("Tarjeta"),
+  counterparty: /Tu compra en\s*(.{1,120}?)\s*no fue exitosa/i,
+};
 
 /** Colombia has a fixed UTC-05:00 offset, with no daylight saving time. */
 function parseDateTime(text: string): string | null {
@@ -80,6 +84,18 @@ function parseDateTime(text: string): string | null {
   return `${day}T${String(hour).padStart(2, "0")}:${time[2]}:00-05:00`;
 }
 
+type Read = (field: keyof Format["fields"]) => string | null;
+const reader = (fields: Format["fields"], text: string): Read => (field) => fields[field].exec(text)?.[1] ?? null;
+
+function declinedPurchase(text: string): Declined["purchase"] {
+  const read = reader(DECLINED_PURCHASE, text);
+  const amountMinor = parseAmountToCents(read("amount") ?? "");
+  const counterparty = read("counterparty");
+  const instrumentLast4 = read("last4");
+  const occurredAt = parseDateTime(read("date") ?? "");
+  return amountMinor && counterparty && instrumentLast4 && occurredAt ? { amountMinor, counterparty, instrumentLast4, occurredAt } : null;
+}
+
 export const bbva: BankParser = {
   bank: "bbva",
   // bbvanet.com.co is confirmed with real forwarded mail; the others are assumed.
@@ -92,10 +108,10 @@ export const bbva: BankParser = {
       .replace(/\s+/g, " ")
       .trim()
       .replace(/^(?:(?:fwd?|rv|re):\s*)+/i, "");
-    if (DECLINED.test(normalized)) return "declined";
+    if (DECLINED.test(normalized)) return { kind: "declined", purchase: declinedPurchase(normalized) };
     const format = FORMATS.find(({ title }) => title.test(normalized));
     if (!format) return null;
-    const read = (field: keyof Format["fields"]) => format.fields[field].exec(normalized)?.[1] ?? null;
+    const read = reader(format.fields, normalized);
     const amountMinor = parseAmountToCents(read("amount") ?? "");
     const counterparty = read("counterparty");
     if (amountMinor === null || !counterparty) return null;

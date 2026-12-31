@@ -27,7 +27,8 @@ Todo aviso se guarda antes de extraerlo. Si no se reconoce, queda como
 | Tu envío con llave fue exitoso | transferencia enviada |
 | Recibiste una transferencia | ingreso |
 | BBVA Retiro en Cajero Automatico sin Tarjeta | retiro desde la cuenta |
-| Compra No Exitosa, Pago Rechazado | se guarda como `declined`, sin transacción |
+| Compra No Exitosa | se guarda como `declined` y anula la compra que devuelve, si la hay |
+| Pago Rechazado | se guarda como `declined`, sin transacción |
 
 Los formatos salen de correos reales. Los datos de `test/fixtures/bbva.ts` son
 inventados. Falta ver un retiro con tarjeta, una notificación de la app y una compra en otra
@@ -46,6 +47,11 @@ tanto cuenta como débito.
   categoría, incluido su límite, y el presupuesto de cada mes queda igual.
 - Una compra con crédito cuenta el día de la compra. Pagar la tarjeta no la suma
   otra vez.
+- Algunos comercios, como los de viajes, cobran al inicio y otra vez al final, y
+  devuelven un cobro. BBVA lo avisa con el mismo correo de una compra fallida. Si en
+  las 3 horas anteriores hubo una compra con el mismo comercio, valor y tarjeta, esa
+  compra queda como reversada y deja de contar. Si el aviso llega antes que el de la
+  compra, no la anula. La persona puede volver a contarla.
 - Retiros e ingresos no cuentan como gasto.
 - Marcar un pago fijo crea un gasto. Cuando llega el aviso del banco, lo reemplaza.
 - Lo que se aparta para una meta se descuenta de lo que queda libre.

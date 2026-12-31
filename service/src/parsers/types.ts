@@ -14,6 +14,17 @@ export interface ParsedTransaction {
   occurredAt: string | null;
 }
 
+/** The bank says that no money moved. */
+export interface Declined {
+  kind: "declined";
+  /**
+   * What was refused. It may be a purchase already announced as successful, because
+   * the bank sends the same notice when a merchant releases a charge. Null when the
+   * notice cannot undo one, or lacks a detail needed to find it.
+   */
+  purchase: { amountMinor: number; counterparty: string; instrumentLast4: string; occurredAt: string } | null;
+}
+
 export interface BankParser {
   bank: string;
   /** Domains the bank signs its mail with. */
@@ -21,8 +32,8 @@ export interface BankParser {
   /** Whether the sender, subject or body names this bank. */
   matches(text: string): boolean;
   /**
-   * Reads the subject and body, joined by a line break. Returns "declined" when
-   * no money moved, and null when the format is not known.
+   * Reads the subject and body, joined by a line break. Returns null when the
+   * format is not known.
    */
-  parse(text: string): ParsedTransaction | "declined" | null;
+  parse(text: string): ParsedTransaction | Declined | null;
 }

@@ -94,8 +94,17 @@ describe("bbva", () => {
     expect(parsed).toMatchObject({ occurredAt: `2026-12-28T${expected}:00-05:00` });
   });
 
-  it.each([samples.declinedPurchase, samples.declinedPayment])("does not count $subject as spending", (sample) =>
-    expect(bbva.parse(text(sample))).toBe("declined"));
+  it("reads what a declined purchase may be undoing", () =>
+    expect(bbva.parse(text(samples.declinedPurchase))).toEqual({
+      kind: "declined",
+      purchase: { amountMinor: 350_000, counterparty: "Tienda ejemplo", instrumentLast4: "1234", occurredAt: "2026-12-28T12:05:00-05:00" },
+    }));
+
+  it("does not count a rejected payment as spending", () =>
+    expect(bbva.parse(text(samples.declinedPayment))).toEqual({ kind: "declined", purchase: null }));
+
+  it("still sees a declined purchase as declined when a detail is missing", () =>
+    expect(bbva.parse(text(samples.declinedPurchase).replace("Hora: 12:05", ""))).toEqual({ kind: "declined", purchase: null }));
 
   it("accepts a manually forwarded subject", () =>
     expect(bbva.parse(`Fwd: ${text(samples.purchase)}`)).toMatchObject({ kind: "purchase" }));

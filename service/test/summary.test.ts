@@ -7,7 +7,7 @@ import type { State, Transaction } from "../shared/types";
 let next = 0;
 const tx = (day: string, pesos: number, more: Partial<Transaction> = {}): Transaction => ({
   id: `t${next++}`, day, time: "12:00", name: "Tienda", kind: "purchase", method: "debit", last4: "1234", amount: pesos * 100,
-  category: "Mercado", counts: true, manual: false, review: false, bank: "bbva", createdAt: `${day}T17:00:00.000Z`, ...more,
+  category: "Mercado", counts: true, manual: false, review: false, reversed: false, bank: "bbva", createdAt: `${day}T17:00:00.000Z`, ...more,
 });
 
 const state = (more: Partial<State> = {}): State => ({
