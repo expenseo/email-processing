@@ -1,7 +1,7 @@
 import { useState } from "preact/hooks";
 import { addDays, addMonths, capital, dayName, dayOfMonth, monthName } from "../../../shared/dates";
 import { money, percent } from "../../../shared/format";
-import { accumulated, goalProgress, sum, type Summary } from "../../../shared/summary";
+import { accumulated, goalProgress, sum } from "../../../shared/summary";
 import type { State } from "../../../shared/types";
 import dawn from "../img/dawn.jpg";
 import { Icon, transactionIcon } from "../icons";
@@ -74,7 +74,8 @@ export function Dashboard({ state }: { state: State }) {
           {summary.rows.length ? <Table state={state} rows={summary.rows.slice(0, 6)} /> : <p class="s" style="padding:28px 0">No hay movimientos en {data.name}. Las compras que avise tu banco aparecerán aquí solas.</p>}
         </section>
         <div style="grid-column:span 4;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px">
-          {tiles(summary.byCategory).map((item) => {
+          {/* Six fit beside the movements: the ones the user put first. */}
+          {summary.byCategory.slice(0, 6).map((item) => {
             const over = item.limit > 0 && item.amount > item.limit;
             return (
               <Link key={item.name} class="b g q" href="/presupuesto" style="border-radius:28px;padding:17px 18px;display:flex;flex-direction:column;justify-content:space-between;gap:16px;min-width:0">
@@ -89,10 +90,6 @@ export function Dashboard({ state }: { state: State }) {
     </div>
   );
 }
-
-/** Six fit beside the movements: the ones with the most spent. */
-const tiles = (items: Summary["byCategory"]) =>
-  items.length <= 6 ? items : [...items].sort((a, b) => b.amount - a.amount).slice(0, 6);
 
 function Table({ state, rows }: { state: State; rows: State["transactions"] }) {
   const date = (day: string) => (day === state.today ? "Hoy" : day === addDays(state.today, -1) ? "Ayer" : dayOfMonth(day));

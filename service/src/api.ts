@@ -174,10 +174,20 @@ const routes: Record<string, (context: Context) => Promise<unknown>> = {
     const { name, icon, limit } = categoryFields(body, all);
     const id = crypto.randomUUID();
     await env.DB.batch([
-      env.DB.prepare("INSERT INTO categories (id, user_id, name, icon) VALUES (?, ?, ?, ?)").bind(id, userId, name, icon),
+      env.DB.prepare(
+        `INSERT INTO categories (id, user_id, name, icon, position)
+         SELECT ?1, ?2, ?3, ?4, COALESCE(MAX(position), 0) + 1 FROM categories WHERE user_id = ?2`,
+      ).bind(id, userId, name, icon),
       setLimit(env, userId, name, limit),
     ]);
     return { id, name };
+  },
+
+  async "PUT categories/order"({ env, userId, body }) {
+    const all = await listCategories(env, userId);
+    const ids = Array.isArray(body.ids) ? body.ids : [];
+    check(ids.length === all.length && all.every((category) => ids.includes(category.id)), "ids must have every category once");
+    await env.DB.batch(ids.map((id, index) => env.DB.prepare("UPDATE categories SET position = ? WHERE id = ?").bind(index, id)));
   },
 
   /** A new name reaches everything that had the old one. */

@@ -41,9 +41,9 @@ const TRANSACTIONS = `SELECT t.*, c.type AS card_type FROM transactions t
   LEFT JOIN cards c ON c.user_id = t.user_id AND c.last4 = t.instrument_last4
   WHERE t.user_id = ?`;
 
-/** In the order they were added. */
+/** In the user's own order. */
 export const categoriesOf = (env: Env, userId: string) =>
-  env.DB.prepare("SELECT id, name, icon FROM categories WHERE user_id = ? ORDER BY rowid").bind(userId);
+  env.DB.prepare("SELECT id, name, icon FROM categories WHERE user_id = ? ORDER BY position, rowid").bind(userId);
 
 /** Everything the app shows for one month, read in a single trip to the database. */
 export async function loadState(env: Env, userId: string, month?: string): Promise<State> {

@@ -135,6 +135,14 @@ html:is([data-nav=push], [data-nav=pop], [data-nav=up], [data-nav=down])::view-t
   @starting-style { .sheet[open] { transform: translateY(20px) scale(.96); opacity: 0; } }
 }
 
+/* The row that is held rises over the others, and they make room. */
+.sorting { user-select: none; -webkit-user-select: none; }
+.sorting .field { transition: transform .34s var(--out); }
+.sorting .held { position: relative; z-index: 1; margin: 0 -8px; padding: 0 8px; border-radius: 20px; border-color: transparent; background: #2B2740; box-shadow: var(--edge), 0 18px 34px -12px rgba(0, 0, 0, .85); transition: none; }
+.sorting .held + .field { border-color: transparent; }
+.sorting .held.settling { transition: transform .22s var(--out); }
+.grip:active { cursor: grabbing; transform: none; }
+
 /* Answers to what was done. */
 .switch > span > span { transition: transform .45s var(--spring), width .2s var(--out); }
 .switch:active > span > span { width: 31px; }

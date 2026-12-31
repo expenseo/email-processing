@@ -259,6 +259,15 @@ describe("categories", () => {
       .toEqual([{ Otros: 50 }, { Otros: 50 }, { Otros: 57 }, { Otros: 87 }]);
     expect((await state("luis"))).toMatchObject({ limits: { Hogar: 70 }, categories: { length: 6 } });
   });
+  it("keeps the order the user chose, with a new one at the end", async () => {
+    const ids = (await state()).categories.map((category) => category.id).reverse();
+    expect((await api("PUT", "categories/order", { ids })).status).toBe(200);
+    await api("POST", "categories", pets);
+    expect((await state()).categories.map((category) => category.name)).toEqual(["Otros", "Salud", "Transporte", "Restaurantes", "Hogar", "Mercado", "Mascotas"]);
+    const theirs = (await state("luis")).categories.map((category) => category.id);
+    for (const wrong of [ids, [...ids, ids[0]], theirs, undefined]) expect((await api("PUT", "categories/order", { ids: wrong })).status).toBe(400);
+    expect((await state("luis")).categories[0]!.name).toBe("Mercado");
+  });
   it("needs another category of the same user to move to", async () => {
     const [home, theirs] = [await idOf("Hogar"), await idOf("Hogar", "luis")];
     for (const moveTo of [home, theirs, "none", undefined]) expect((await api("POST", `categories/${home}/remove`, { moveTo })).status).toBe(400);

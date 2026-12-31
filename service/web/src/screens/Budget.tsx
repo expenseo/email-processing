@@ -7,7 +7,7 @@ import { Icon } from "../icons";
 import { Roll } from "../motion";
 import { goBack, Link } from "../router";
 import { useStore } from "../store";
-import { BarChart, MoneyInput, MonthPicker, SubPage, Submit } from "../ui";
+import { BarChart, MoneyInput, MonthPicker, Round, SubPage, Submit } from "../ui";
 
 export function Budget({ state }: { state: State }) {
   const { setMonth } = useStore();
@@ -48,8 +48,8 @@ export function Budget({ state }: { state: State }) {
         ) : current && <Link class="b lg cta second" style="margin-top:22px" href="/presupuesto/limites">Poner mis límites</Link>}
       </section>
       <section style="padding:26px 20px 0">
-        <div class="between"><h2 class="t21">Por categoría</h2>{current && budget > 0 && <Link class="b more" href="/presupuesto/limites">Cambiar límites</Link>}</div>
-        <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:18px">
+        <div class="between"><h2 class="t21">Por categoría</h2><Round icon="pencil" label="Editar categorías" href="/presupuesto/categorias" /></div>
+        <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:14px">
           {byCategory.map((item) => (
             <Link key={item.name} class="b g q" href={`/gastos?q=${encodeURIComponent(item.name)}`} style="border-radius:24px;padding:18px;min-width:0">
               <span class="between" style="gap:6px;font-size:14px"><span class="e">{item.name}</span><Icon name={item.icon} size={18} /></span>
@@ -58,7 +58,6 @@ export function Budget({ state }: { state: State }) {
             </Link>
           ))}
         </div>
-        <Link class="b g cta second" style="margin-top:10px" href="/presupuesto/categorias">Editar categorías</Link>
         {uncategorized.length > 0 && (
           <Link class="b between" href={`/gasto/${uncategorized[0]!.id}`} style="padding:16px 0 4px;min-height:44px;box-sizing:border-box;font-size:14px">
             <span>{uncategorized.length} {uncategorized.length === 1 ? "compra" : "compras"} sin categoría, {money(sum(uncategorized.map((row) => row.amount)))}</span>

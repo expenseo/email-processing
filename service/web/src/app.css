@@ -123,6 +123,8 @@ html:has(.sheet[open]) { overflow: hidden; }
 .field input[type=date] { flex: none; }
 .field select option { color: #111; background: #fff; }
 .field input::placeholder { color: var(--ink2); opacity: 1; }
+.grip { width: 46px; height: 60px; margin-right: -12px; flex: none; display: grid; place-items: center; color: var(--ink2); cursor: grab; }
+.ex .grip { touch-action: none; }
 /* The whole field lights up instead of outlining the text inside it. */
 .ex .field input:focus-visible, .ex .bigin:focus-visible { outline: none; }
 .bigin { transition: background-color .15s; }
