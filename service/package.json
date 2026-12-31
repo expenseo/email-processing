@@ -35,6 +35,10 @@
     "onlyBuiltDependencies": [
       "esbuild",
       "workerd"
-    ]
+    ],
+    "overrides": {
+      "vite-prerender-plugin>node-html-parser": "^9.1.0",
+      "miniflare>ws": "^8.23.4"
+    }
   }
 }
