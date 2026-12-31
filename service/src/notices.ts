@@ -1,6 +1,6 @@
 import type { Env } from "./env";
 import { sha256Hex } from "./hash";
-import { classify, findReversed, merchantKey } from "./matching";
+import { classify, findLoan, findReversed, merchantKey } from "./matching";
 import { parsers } from "./parsers";
 import { pushAlerts } from "./push";
 
@@ -79,6 +79,8 @@ export async function processNotice(env: Env, notice: IncomingNotice): Promise<N
   // Stored in UTC so that dates sort and compare correctly as text.
   const occurredAt = new Date(parsed.occurredAt ?? stored.received_at).toISOString();
   const { counts, category, payment, month, replaces } = await classify(env, notice.userId, parsed, occurredAt);
+  // Anyone could write an unverified notice, so it never takes the place of a loan.
+  const loan = verified ? await findLoan(env, notice.userId, parsed, occurredAt) : null;
   const id = crypto.randomUUID();
   const statements = [
     env.DB.prepare(
@@ -89,12 +91,15 @@ export async function processNotice(env: Env, notice: IncomingNotice): Promise<N
        ON CONFLICT (notice_id) DO NOTHING`,
     ).bind(
       id, notice.userId, stored.id, parser.bank, parsed.kind, parsed.amountMinor, parsed.currency, parsed.counterparty,
-      parsed.instrument, parsed.instrumentLast4, occurredAt, verified && parsed.occurredAt !== null ? 0 : 1, category, counts ? 1 : 0,
+      parsed.instrument, parsed.instrumentLast4, occurredAt, verified && parsed.occurredAt !== null ? 0 : 1, category, counts && !loan ? 1 : 0,
     ),
     env.DB.prepare("UPDATE notices SET status = 'extracted' WHERE id = ?").bind(stored.id),
   ];
+  if (loan) {
+    statements.push(env.DB.prepare("UPDATE loans SET transaction_id = ?, counted = ? WHERE id = ?").bind(id, counts ? 1 : 0, loan));
+  }
   // Anyone could write an unverified notice, so it never settles a payment.
-  if (payment && verified) {
+  if (payment && verified && !loan) {
     statements.push(
       env.DB.prepare(
         `INSERT INTO payment_marks (payment_id, month, transaction_id) VALUES (?, ?, ?)

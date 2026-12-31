@@ -54,6 +54,10 @@ tanto cuenta como débito.
   compra, no la anula. La persona puede volver a contarla.
 - Retiros e ingresos no cuentan como gasto.
 - Marcar un pago fijo crea un gasto. Cuando llega el aviso del banco, lo reemplaza.
+- Lo que se le presta a alguien no cuenta como gasto. Se marca desde el envío o se anota
+  a mano; si se anotó antes de que llegue el aviso del banco, el envío se une al préstamo
+  cuando coinciden el valor, el nombre y el día, con uno de diferencia. BBVA no dice quién
+  envía el dinero que entra, así que la persona elige qué préstamo paga ese ingreso.
 - Lo que se aparta para una meta se descuenta de lo que queda libre.
 - Si el banco lleva callado más de lo habitual para esa persona, Inicio lo avisa.
 

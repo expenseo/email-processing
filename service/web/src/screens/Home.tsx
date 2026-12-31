@@ -2,7 +2,7 @@ import type { TargetedPointerEvent } from "preact";
 import { useRef, useState } from "preact/hooks";
 import { dayName } from "../../../shared/dates";
 import { money, shortMoney } from "../../../shared/format";
-import { goalProgress, hasNewAlerts } from "../../../shared/summary";
+import { goalProgress, hasNewAlerts, openLoans } from "../../../shared/summary";
 import type { State } from "../../../shared/types";
 import glow from "../img/glow.webp";
 import { Icon } from "../icons";
@@ -10,6 +10,7 @@ import { Roll } from "../motion";
 import { Link } from "../router";
 import { useStore } from "../store";
 import { Arc, joinClass, MonthPicker, Round, TransactionRow } from "../ui";
+import { LoansLink } from "./Loans";
 import { dueText, homeData, todayPosition, wallets } from "./home-data";
 
 export const Glow = ({ small = false }: { small?: boolean }) => (
@@ -80,6 +81,7 @@ export function Home({ state, loading = false }: { state: State; loading?: boole
       </div>
 
       {data.top.length > 0 && <TopCategories data={data} style="margin:12px 20px 0" />}
+      {current && openLoans(state).length > 0 && <LoansLink state={state} style="margin:12px 20px 0" />}
 
       {rows.length > 0 || loading ? (
         <section style="padding:26px 20px 0">

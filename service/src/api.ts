@@ -30,7 +30,7 @@ async function run(statement: D1PreparedStatement): Promise<void> {
   if (!meta.changes) throw new HttpError(404, "Not found");
 }
 
-const isOwn = async (env: Env, table: "payments" | "goals", userId: string, id: string) => {
+const isOwn = async (env: Env, table: "payments" | "goals" | "loans" | "transactions", userId: string, id: string) => {
   const row = await env.DB.prepare(`SELECT * FROM ${table} WHERE id = ? AND user_id = ?`).bind(id, userId).first<Record<string, any>>();
   if (!row) throw new HttpError(404, "Not found");
   return row;
@@ -78,6 +78,12 @@ function goalFields(body: Body) {
   return [text(body.name, "name"), body.icon as string, amount(body.target, "target")] as const;
 }
 
+function dueDate(value: unknown, from: string): string | null {
+  if (value === null) return null;
+  check(isDay(value) && value >= from && value < "2100-01-01", "due must be a day after the loan");
+  return value;
+}
+
 const routes: Record<string, (context: Context) => Promise<unknown>> = {
   async "GET state"({ env, userId, url }) {
     const month = url.searchParams.get("month") ?? thisMonth();
@@ -112,6 +118,7 @@ const routes: Record<string, (context: Context) => Promise<unknown>> = {
     const row = await env.DB.prepare("SELECT counterparty FROM transactions WHERE id = ? AND user_id = ?")
       .bind(id, userId).first<{ counterparty: string }>();
     if (!row) throw new HttpError(404, "Not found");
+    if (await env.DB.prepare("SELECT 1 FROM loans WHERE transaction_id = ?").bind(id).first()) throw new HttpError(409, "It is a loan");
     const statements = [];
     if (body.category !== undefined) {
       const category = await categoryName(env, userId, body.category);
@@ -137,9 +144,11 @@ const routes: Record<string, (context: Context) => Promise<unknown>> = {
     await env.DB.batch(statements);
   },
 
-  /** Only what was written by hand: a bank notice is marked as not counting instead. */
+  /** Only what was written by hand and is not a loan: a bank notice is marked as not counting instead. */
   async "DELETE transactions/:id"({ env, userId, id }) {
-    await run(env.DB.prepare("DELETE FROM transactions WHERE id = ? AND user_id = ? AND notice_id IS NULL").bind(id, userId));
+    await run(env.DB.prepare(
+      "DELETE FROM transactions WHERE id = ? AND user_id = ? AND notice_id IS NULL AND NOT EXISTS (SELECT 1 FROM loans WHERE transaction_id = transactions.id)",
+    ).bind(id, userId));
   },
 
   async "PUT cards/:id"({ env, userId, id, body }) {
@@ -312,6 +321,76 @@ const routes: Record<string, (context: Context) => Promise<unknown>> = {
 
   async "DELETE deposits/:id"({ env, userId, id }) {
     await run(env.DB.prepare("DELETE FROM goal_deposits WHERE id = ? AND goal_id IN (SELECT id FROM goals WHERE user_id = ?)").bind(id, userId));
+  },
+
+  /** From a movement, which stops counting, or by hand. */
+  async "POST loans"({ env, userId, body }) {
+    const id = crypto.randomUUID();
+    const person = text(body.person, "person");
+    if (body.transactionId === undefined) {
+      const { day } = body;
+      check(isDay(day) && day <= localDay(Date.now()) && day >= "2020-01-01", "day must be a past date");
+      await env.DB.prepare("INSERT INTO loans (id, user_id, person, amount_minor, day, due_day) VALUES (?, ?, ?, ?, ?, ?)")
+        .bind(id, userId, person, amount(body.amount), day, dueDate(body.due, day)).run();
+      return { id };
+    }
+    check(typeof body.transactionId === "string", "transactionId");
+    const row = await isOwn(env, "transactions", userId, body.transactionId);
+    check(row.kind !== "income" && row.kind !== "refund", "Money that came in is not a loan");
+    if (await env.DB.prepare("SELECT 1 FROM loans WHERE transaction_id = ?").bind(row.id).first()) throw new HttpError(409, "It is already a loan");
+    const day = localDay(row.occurred_at);
+    await env.DB.batch([
+      env.DB.prepare(
+        "INSERT INTO loans (id, user_id, person, amount_minor, day, due_day, transaction_id, counted) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+      ).bind(id, userId, person, row.amount_minor, day, dueDate(body.due, day), row.id, row.counts),
+      env.DB.prepare("UPDATE transactions SET counts = 0, needs_review = 0 WHERE id = ?").bind(row.id),
+      // The payment it had settled is due again.
+      env.DB.prepare("DELETE FROM payment_marks WHERE transaction_id = ?").bind(row.id),
+    ]);
+    return { id };
+  },
+
+  async "PUT loans/:id"({ env, userId, id, body }) {
+    const loan = await isOwn(env, "loans", userId, id);
+    await env.DB.prepare("UPDATE loans SET person = ?, due_day = ? WHERE id = ?")
+      .bind(text(body.person, "person"), dueDate(body.due, loan.day), id).run();
+  },
+
+  /** It was not a loan: its movement counts again as it did before. */
+  async "DELETE loans/:id"({ env, userId, id }) {
+    const loan = await isOwn(env, "loans", userId, id);
+    await env.DB.batch([
+      env.DB.prepare("UPDATE transactions SET counts = ? WHERE id = ? AND reversed_by IS NULL").bind(loan.counted, loan.transaction_id),
+      env.DB.prepare("DELETE FROM loans WHERE id = ?").bind(id),
+    ]);
+  },
+
+  /** With the income it arrived in, or an amount for what came another way. */
+  async "POST loans/:id/repayments"({ env, userId, id, body }) {
+    const loan = await isOwn(env, "loans", userId, id);
+    const paid = await env.DB.prepare("SELECT COALESCE(SUM(amount_minor), 0) AS total FROM loan_repayments WHERE loan_id = ?")
+      .bind(id).first<{ total: number }>();
+    const missing = loan.amount_minor - paid!.total;
+    check(missing > 0, "It is already paid");
+    let [value, day, transactionId]: [number, string, string | null] = [0, localDay(Date.now()), null];
+    if (body.transactionId === undefined) {
+      value = amount(body.amount);
+      check(value <= missing, "It is more than what is missing");
+    } else {
+      check(typeof body.transactionId === "string", "transactionId");
+      const row = await isOwn(env, "transactions", userId, body.transactionId);
+      check(row.kind === "income", "Only money that came in pays a loan");
+      if (await env.DB.prepare("SELECT 1 FROM loan_repayments WHERE transaction_id = ?").bind(row.id).first()) throw new HttpError(409, "It already pays a loan");
+      [value, day, transactionId] = [Math.min(row.amount_minor, missing), localDay(row.occurred_at), row.id];
+    }
+    const repaymentId = crypto.randomUUID();
+    await env.DB.prepare("INSERT INTO loan_repayments (id, loan_id, amount_minor, day, transaction_id) VALUES (?, ?, ?, ?, ?)")
+      .bind(repaymentId, id, value, day, transactionId).run();
+    return { id: repaymentId };
+  },
+
+  async "DELETE repayments/:id"({ env, userId, id }) {
+    await run(env.DB.prepare("DELETE FROM loan_repayments WHERE id = ? AND loan_id IN (SELECT id FROM loans WHERE user_id = ?)").bind(id, userId));
   },
 
   async "PUT prefs"({ env, userId, body }) {

@@ -150,6 +150,7 @@ const NOT_COUNTED: Partial<Record<Transaction["kind"], string>> = {
   income: "Ingreso", refund: "Reembolso", withdrawal: "Retiro, no cuenta como gasto",
 };
 export function subtitle(row: Transaction): string {
+  if (row.loan) return row.kind === "income" ? `Pago de ${row.loan.person}` : `Préstamo a ${row.loan.person}`;
   if (!row.counts && row.reversed) return "Reversada, no cuenta como gasto";
   if (!row.counts) return NOT_COUNTED[row.kind] ?? "No cuenta como gasto";
   return row.category ? `${row.category}, ${METHOD_NAME[row.method]}` : "Elige una categoría";

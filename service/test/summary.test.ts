@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { addMonths, dueDay, isDay, localDay } from "../shared/dates";
 import { money, shortMoney } from "../shared/format";
-import { alertsOf, goalMonth, hasNewAlerts, nextPayment, paymentText, silence, summarize } from "../shared/summary";
+import { alertsOf, goalMonth, hasNewAlerts, nextPayment, openLoans, paymentText, silence, summarize } from "../shared/summary";
 import type { State, Transaction } from "../shared/types";
 
 let next = 0;
 const tx = (day: string, pesos: number, more: Partial<Transaction> = {}): Transaction => ({
   id: `t${next++}`, day, time: "12:00", name: "Tienda", kind: "purchase", method: "debit", last4: "1234", amount: pesos * 100,
-  category: "Mercado", counts: true, manual: false, review: false, reversed: false, bank: "bbva", createdAt: `${day}T17:00:00.000Z`, ...more,
+  category: "Mercado", counts: true, manual: false, review: false, reversed: false, bank: "bbva", createdAt: `${day}T17:00:00.000Z`, loan: null, ...more,
 });
 
 const state = (more: Partial<State> = {}): State => ({
@@ -15,7 +15,7 @@ const state = (more: Partial<State> = {}): State => ({
   user: { name: "Ana", prefs: { over: true, near: true, payment: true, purchase: false }, pushKey: null, alertsSeenAt: null },
   categories: [{ id: "c1", name: "Mercado", icon: "cart" }, { id: "c2", name: "Restaurantes", icon: "fork" }],
   transactions: [], totals: {}, limits: { Mercado: 90_000_000, Restaurantes: 40_000_000 },
-  payments: [], marks: [], cards: [], goals: [], deposits: [],
+  payments: [], marks: [], cards: [], goals: [], deposits: [], loans: [],
   bank: { address: null, noticeDays: {}, lastNoticeAt: null, silenceAckAt: null, confirmation: null },
   ...more,
 });
@@ -110,4 +110,16 @@ describe("alerts", () => {
 it("says when a goal is reached", () => {
   expect(goalMonth("2027-01-18", 145_000_000, 29_000_000)).toBe("2027-06");
   expect(goalMonth("2027-01-18", 145_000_000, 0)).toBeNull();
+});
+
+describe("loans", () => {
+  const loan = (id: string, due: string | null, paid = 0) => ({
+    id, person: "Ricardo", amount: 2_400_000, day: "2027-01-10", due, transactionId: null,
+    repayments: paid ? [{ id: "r", amount: paid, day: "2027-01-12", transactionId: null }] : [],
+  });
+  it("reminds from the day the person said, of what is missing", () => {
+    const loans = [loan("none", null), loan("later", "2027-01-19"), loan("today", "2027-01-18", 400_000), loan("paid", "2027-01-15", 2_400_000), loan("late", "2027-01-16")];
+    expect(openLoans(state({ loans })).map(({ id }) => id)).toEqual(["late", "today", "later", "none"]);
+    expect(alertsOf(state({ loans })).map(({ loan, amount }) => [loan!.id, amount]).sort()).toEqual([["late", 2_400_000], ["today", 2_000_000]]);
+  });
 });

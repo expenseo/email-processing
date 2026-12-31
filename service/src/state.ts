@@ -1,5 +1,5 @@
 import { addDays, addMonths, firstDay, lastDay, localDay, monthOf, startOfDay, toLocal } from "../shared/dates";
-import type { Card, Goal, Kind, Method, Payment, State, Transaction } from "../shared/types";
+import type { Card, Goal, Kind, Loan, Method, Payment, State, Transaction } from "../shared/types";
 import type { Env } from "./env";
 import { publicKey } from "./push";
 
@@ -8,6 +8,7 @@ interface TransactionRow {
   instrument_last4: string | null; card_type: "credit" | "debit" | null; amount_minor: number;
   category: Transaction["category"]; counts: number; notice_id: string | null; needs_review: number;
   bank: string | null; created_at: string; reversed_by: string | null;
+  loan_id: string | null; loan_person: string | null;
 }
 
 function methodOf(row: TransactionRow): Method {
@@ -35,11 +36,17 @@ export function toTransaction(row: TransactionRow): Transaction {
     reversed: row.reversed_by !== null,
     bank: row.bank,
     createdAt: row.created_at,
+    loan: row.loan_id ? { id: row.loan_id, person: row.loan_person! } : null,
   };
 }
 
-const TRANSACTIONS = `SELECT t.*, c.type AS card_type FROM transactions t
-  LEFT JOIN cards c ON c.user_id = t.user_id AND c.last4 = t.instrument_last4
+/** The type of its card and its loan, whether it gave it or paid it back. */
+const EXTRA = "c.type AS card_type, l.id AS loan_id, l.person AS loan_person";
+const EXTRA_JOINS = `LEFT JOIN cards c ON c.user_id = t.user_id AND c.last4 = t.instrument_last4
+  LEFT JOIN loan_repayments r ON r.transaction_id = t.id
+  LEFT JOIN loans given ON given.transaction_id = t.id
+  LEFT JOIN loans l ON l.id = COALESCE(given.id, r.loan_id)`;
+const TRANSACTIONS = `SELECT t.*, ${EXTRA} FROM transactions t ${EXTRA_JOINS}
   WHERE t.user_id = ?`;
 
 /** In the user's own order. */
@@ -52,7 +59,7 @@ export async function loadState(env: Env, userId: string, month?: string): Promi
   const today = localDay(now);
   const shown = month ?? monthOf(today);
   const db = env.DB;
-  const [users, transactions, totals, limits, payments, marks, cards, goals, deposits, noticeDays, addresses, confirmations, categories] =
+  const [users, transactions, totals, limits, payments, marks, cards, goals, deposits, noticeDays, addresses, confirmations, categories, loans, repayments] =
     await db.batch<any>([
       db.prepare("SELECT * FROM users WHERE id = ?").bind(userId),
       db.prepare(`${TRANSACTIONS} AND t.occurred_at >= ? AND t.occurred_at < ? ORDER BY t.occurred_at DESC, t.created_at DESC`)
@@ -85,6 +92,10 @@ export async function loadState(env: Env, userId: string, month?: string): Promi
       db.prepare("SELECT address FROM ingest_addresses WHERE user_id = ? AND revoked_at IS NULL LIMIT 1").bind(userId),
       db.prepare("SELECT * FROM forwarding_requests WHERE user_id = ?").bind(userId),
       categoriesOf(env, userId),
+      db.prepare("SELECT * FROM loans WHERE user_id = ? ORDER BY day DESC, created_at DESC").bind(userId),
+      db.prepare(
+        "SELECT r.* FROM loan_repayments r JOIN loans l ON l.id = r.loan_id WHERE l.user_id = ? ORDER BY r.day DESC, r.created_at DESC",
+      ).bind(userId),
     ]);
 
   const user = users!.results[0];
@@ -120,6 +131,11 @@ export async function loadState(env: Env, userId: string, month?: string): Promi
     cards: cards!.results.map((row): Card => ({ last4: row.last4, type: row.type, payDay: row.pay_day })),
     goals: goals!.results.map((row): Goal => ({ id: row.id, name: row.name, icon: row.icon, target: row.target_minor })),
     deposits: deposits!.results.map((row) => ({ goalId: row.goal_id, month: row.month, amount: row.amount })),
+    loans: loans!.results.map((row): Loan => ({
+      id: row.id, person: row.person, amount: row.amount_minor, day: row.day, due: row.due_day, transactionId: row.transaction_id,
+      repayments: repayments!.results.filter((item) => item.loan_id === row.id)
+        .map((item) => ({ id: item.id, amount: item.amount_minor, day: item.day, transactionId: item.transaction_id })),
+    })),
     bank: {
       address: addresses!.results[0]?.address ?? null,
       noticeDays: Object.fromEntries(days.map(({ day, count }) => [day, count])),
@@ -143,9 +159,8 @@ export async function findTransactions(env: Env, userId: string, text: string): 
 /** One transaction with the bank's own words. */
 export async function loadTransaction(env: Env, userId: string, id: string) {
   const row = await env.DB.prepare(
-    `SELECT t.*, c.type AS card_type, n.subject, n.body
-     FROM transactions t LEFT JOIN notices n ON n.id = t.notice_id
-     LEFT JOIN cards c ON c.user_id = t.user_id AND c.last4 = t.instrument_last4
+    `SELECT t.*, ${EXTRA}, n.subject, n.body
+     FROM transactions t LEFT JOIN notices n ON n.id = t.notice_id ${EXTRA_JOINS}
      WHERE t.user_id = ? AND t.id = ?`,
   ).bind(userId, id).first<TransactionRow & { subject: string | null; body: string | null }>();
   return row && { transaction: toTransaction(row), notice: row.body === null ? null : [row.subject, row.body].filter(Boolean).join(". ") };

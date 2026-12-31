@@ -43,6 +43,20 @@ export interface Transaction {
   reversed: boolean;
   bank: string | null;
   createdAt: string;
+  /** The loan it gave, or the one it paid back when it is money that came in. */
+  loan: { id: string; person: string } | null;
+}
+
+/** Money lent to someone. It never counts in the budget. */
+export interface Loan {
+  id: string;
+  person: string;
+  amount: number;
+  day: string;
+  /** Day the person said they would pay. */
+  due: string | null;
+  transactionId: string | null;
+  repayments: { id: string; amount: number; day: string; transactionId: string | null }[];
 }
 
 export interface Payment {
@@ -106,6 +120,8 @@ export interface State {
   cards: Card[];
   goals: Goal[];
   deposits: { goalId: string; month: string; amount: number }[];
+  /** All of them, newest first. */
+  loans: Loan[];
   bank: {
     address: string | null;
     /** Local days with bank mail in the last 60 days, with how many arrived. */
