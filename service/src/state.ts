@@ -7,7 +7,7 @@ interface TransactionRow {
   id: string; occurred_at: string; counterparty: string; kind: Kind; instrument: string | null;
   instrument_last4: string | null; card_type: "credit" | "debit" | null; amount_minor: number;
   category: Transaction["category"]; counts: number; notice_id: string | null; needs_review: number;
-  bank: string | null; created_at: string;
+  bank: string | null; created_at: string; reversed_by: string | null;
 }
 
 function methodOf(row: TransactionRow): Method {
@@ -32,6 +32,7 @@ export function toTransaction(row: TransactionRow): Transaction {
     counts: row.counts === 1,
     manual: row.notice_id === null,
     review: row.needs_review === 1,
+    reversed: row.reversed_by !== null,
     bank: row.bank,
     createdAt: row.created_at,
   };

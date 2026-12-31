@@ -39,6 +39,8 @@ export interface Transaction {
   /** Written by hand, so it has no bank notice. */
   manual: boolean;
   review: boolean;
+  /** The bank gave the money back. The user may still choose to count it. */
+  reversed: boolean;
   bank: string | null;
   createdAt: string;
 }

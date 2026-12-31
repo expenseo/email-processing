@@ -8,7 +8,7 @@ import worker from "../src/index";
 import { matchPayment } from "../src/matching";
 import { processNotice } from "../src/notices";
 import { isPushEndpoint, publicKey, pushAlerts } from "../src/push";
-import { purchase } from "./fixtures/bbva";
+import { declinedPurchase, purchase } from "./fixtures/bbva";
 
 const ORIGIN = "https://expenseo.example";
 const TOKEN = { ana: "a".repeat(64), luis: "b".repeat(64) };
@@ -39,6 +39,15 @@ const notice = (counterparty: string, pesos: string, { verified = true, id = cou
     userId: "ana", source: "email", dedupeSeed: id, sender: "BBVA@bbvanet.com.co", subject: purchase.subject, senderVerified: verified,
     receivedAt: new Date().toISOString(),
     body: purchase.body.replace("Tienda ejemplo*sr uno", counterparty).replace("45,900.00", pesos).replace("2026-12-28", today).replace("22:15", "00:01"),
+  });
+
+/** BBVA sends the same mail for a purchase that failed and for a charge it gives back. */
+const declined = (counterparty: string, pesos: string, { verified = true, time = "00:20", last4 = "1234" } = {}) =>
+  processNotice(env, {
+    userId: "ana", source: "email", dedupeSeed: `declined ${counterparty}${pesos}${time}`, sender: "BBVA@bbvanet.com.co",
+    subject: declinedPurchase.subject, senderVerified: verified, receivedAt: new Date().toISOString(),
+    body: declinedPurchase.body.replace("Tienda ejemplo", counterparty).replace("3,500.00", pesos).replace("2026-12-28", today)
+      .replace("12:05", time).replace("*1234", `*${last4}`),
   });
 
 const expense = { amount: 1_710_000, method: "cash", category: "Transporte", day: today, name: "Taxi" };
@@ -118,6 +127,52 @@ describe("expenses", () => {
     await api("POST", "transactions", expense);
     expect((await api("GET", "transactions?q=tax")).data).toHaveLength(1);
     expect((await api("GET", "transactions?q=%25")).data).toHaveLength(0);
+  });
+});
+
+describe("reversed purchases", () => {
+  it("stops counting a charge the bank gives back, and keeps the final one", async () => {
+    await notice("Uber rides*dl", "16,000.00");
+    await notice("Uber rides*dl", "20,000.00");
+    await declined("UBER RIDES*DL", "16,000.00");
+    const { transactions, totals } = await state();
+    expect(totals).toEqual({ [month]: 2_000_000 });
+    expect(transactions.map(({ amount, counts, reversed }) => ({ amount, counts, reversed })).sort((a, b) => a.amount - b.amount))
+      .toEqual([{ amount: 1_600_000, counts: false, reversed: true }, { amount: 2_000_000, counts: true, reversed: false }]);
+  });
+  it("undoes one of two equal charges per notice", async () => {
+    await notice("Uber", "16,000.00", { id: "1" });
+    await notice("Uber", "16,000.00", { id: "2" });
+    await declined("Uber", "16,000.00");
+    expect((await state()).totals).toEqual({ [month]: 1_600_000 });
+    await declined("Uber", "16,000.00", { time: "00:21" });
+    expect((await state()).totals).toEqual({});
+  });
+  it.each([
+    ["another amount", "Uber", "16,001.00", {}],
+    ["another place", "Rappi", "16,000.00", {}],
+    ["another card", "Uber", "16,000.00", { last4: "9876" }],
+    ["an attempt before it", "Uber", "16,000.00", { time: "00:00" }],
+    ["an attempt hours later", "Uber", "16,000.00", { time: "03:02" }],
+    ["an unverified notice", "Uber", "16,000.00", { verified: false }],
+  ])("keeps the purchase after %s", async (_, counterparty, pesos, options) => {
+    await notice("Uber", "16,000.00");
+    expect(await declined(counterparty, pesos, options)).toMatchObject({ status: "declined" });
+    expect(await state()).toMatchObject({ totals: { [month]: 1_600_000 }, transactions: [{ counts: true, reversed: false }] });
+  });
+  it("leaves the payment it had settled as unpaid", async () => {
+    await api("POST", "payments", bill);
+    await notice("Internet", "95,000.00");
+    expect((await state()).marks).toHaveLength(1);
+    await declined("Internet", "95,000.00");
+    expect(await state()).toMatchObject({ marks: [], totals: {} });
+  });
+  it("lets the user count it anyway", async () => {
+    await notice("Uber", "16,000.00");
+    await declined("Uber", "16,000.00");
+    const { id } = (await state()).transactions[0]!;
+    await api("PATCH", `transactions/${id}`, { counts: true });
+    expect((await state()).totals).toEqual({ [month]: 1_600_000 });
   });
 });
 

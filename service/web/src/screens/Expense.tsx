@@ -55,6 +55,7 @@ export function Expense({ id }: { id: string }) {
   if (!found) return <SubPage title="Movimiento" back="/gastos"><p class="s" style="padding:60px 0;text-align:center">Cargando…</p></SubPage>;
   const { transaction: row, notice } = found;
   const income = row.kind === "income" || row.kind === "refund";
+  const reversed = row.reversed && !row.counts;
   const text = signed(row);
 
   const finish = async (result: unknown, message: string) => {
@@ -69,10 +70,10 @@ export function Expense({ id }: { id: string }) {
         <div class="d shared" style={`font-size:${text.length > 11 ? 44 : 58}px`}>{text}</div>
         <div style="margin-top:14px;font-size:19px;font-weight:500;overflow-wrap:anywhere">{row.name}</div>
         <div class="s" style="margin-top:4px;font-size:14px">{when(row)}</div>
-        {!row.counts && <div style="margin-top:10px;font-size:14px">No cuenta en tu presupuesto</div>}
+        {!row.counts && <div style="margin-top:10px;font-size:14px">{reversed ? "El banco la reversó. No cuenta en tu presupuesto" : "No cuenta en tu presupuesto"}</div>}
       </div>
       {row.method === "card" && row.last4 && <CardType last4={row.last4} onSaved={load} />}
-      {!income && (
+      {!income && !reversed && (
         <>
           <CategoryChips legend="¿En qué categoría va?" value={category} onChange={(value) => { setCategory(value); setDone(null); }} />
           {!row.manual && (
@@ -91,7 +92,7 @@ export function Expense({ id }: { id: string }) {
         </section>
       )}
       <div class="push" />
-      {!income && (
+      {!income && !reversed && (
         <Submit
           text={category ? `Guardar en ${category}` : "Elige una categoría"} done={done} disabled={!category}
           onSubmit={async () => finish(await save("PATCH", `transactions/${id}`, { category, always: always && !row.manual }), `Guardado en ${category}`)}

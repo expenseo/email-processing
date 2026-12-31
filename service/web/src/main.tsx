@@ -69,7 +69,7 @@ function placeholder(name = "", month = monthOf(localDay(Date.now()))): State {
   const today = localDay(Date.now());
   const row = (id: number) => ({
     id: String(id), day: firstDay(month), time: "12:00", name: "Comercio de barrio", kind: "purchase" as const, method: "debit" as const, last4: null, amount: 9_000_000,
-    category: "Mercado", counts: true, manual: true, review: false, bank: null, createdAt: "",
+    category: "Mercado", counts: true, manual: true, review: false, reversed: false, bank: null, createdAt: "",
   });
   return {
     now: new Date().toISOString(), today, month,

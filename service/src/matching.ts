@@ -1,6 +1,6 @@
 import { daysBetween, dueDay, localDay, monthOf } from "../shared/dates";
 import type { Env } from "./env";
-import type { ParsedTransaction } from "./parsers/types";
+import type { Declined, ParsedTransaction } from "./parsers/types";
 
 /** The same place or person, however the bank writes it. */
 export const merchantKey = (name: string) =>
@@ -34,6 +34,28 @@ export function matchPayment(candidates: PaymentCandidate[], key: string, amount
   const exact = candidates.filter((payment) =>
     !payment.estimated && payment.amount_minor === amountMinor && Math.abs(daysBetween(dueDay(month, payment.day), day)) <= 5);
   return exact.length === 1 ? exact[0]! : null;
+}
+
+/**
+ * Long enough for a ride between its first charge and the final one. Not longer, so
+ * that a failed attempt does not undo an equal purchase made earlier that day.
+ */
+const REVERSAL_WINDOW_MS = 3 * 3_600_000;
+
+/** The latest purchase that a declined notice gives back, if there is one. */
+export async function findReversed(env: Env, userId: string, declined: NonNullable<Declined["purchase"]>): Promise<string | null> {
+  const at = Date.parse(declined.occurredAt);
+  const { results } = await env.DB.prepare(
+    `SELECT id, counterparty FROM transactions
+     WHERE user_id = ? AND kind = 'purchase' AND notice_id IS NOT NULL AND reversed_by IS NULL
+       AND amount_minor = ? AND instrument_last4 = ? AND occurred_at BETWEEN ? AND ?
+     ORDER BY occurred_at DESC, created_at DESC`,
+  ).bind(
+    userId, declined.amountMinor, declined.instrumentLast4,
+    new Date(at - REVERSAL_WINDOW_MS).toISOString(), new Date(at).toISOString(),
+  ).all<{ id: string; counterparty: string }>();
+  const key = merchantKey(declined.counterparty);
+  return results.find((row) => merchantKey(row.counterparty) === key)?.id ?? null;
 }
 
 /** What the user already decided about a transaction like this one. */

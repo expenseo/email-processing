@@ -1,6 +1,6 @@
 import type { Env } from "./env";
 import { sha256Hex } from "./hash";
-import { classify, merchantKey } from "./matching";
+import { classify, findReversed, merchantKey } from "./matching";
 import { parsers } from "./parsers";
 import { pushAlerts } from "./push";
 
@@ -59,13 +59,23 @@ export async function processNotice(env: Env, notice: IncomingNotice): Promise<N
 
   const parser = parsers.find((candidate) => candidate.matches([stored.sender, stored.subject, stored.body].join("\n")));
   const parsed = parser?.parse([stored.subject, stored.body].filter(Boolean).join("\n")) ?? null;
-  if (!parser || !parsed || parsed === "declined") {
-    const status = parsed === "declined" ? "declined" : "unrecognized";
-    await env.DB.prepare("UPDATE notices SET status = ? WHERE id = ?").bind(status, stored.id).run();
+  const verified = stored.sender_verified === 1;
+  if (!parser || !parsed || parsed.kind === "declined") {
+    const status = parsed ? "declined" : "unrecognized";
+    const statements = [env.DB.prepare("UPDATE notices SET status = ? WHERE id = ?").bind(status, stored.id)];
+    // Anyone could write an unverified notice, so it never undoes a purchase.
+    const reversed = parsed?.kind === "declined" && parsed.purchase && verified ? await findReversed(env, notice.userId, parsed.purchase) : null;
+    if (reversed) {
+      statements.push(
+        env.DB.prepare("UPDATE transactions SET reversed_by = ?, counts = 0 WHERE id = ?").bind(stored.id, reversed),
+        // The payment it had settled is due again.
+        env.DB.prepare("DELETE FROM payment_marks WHERE transaction_id = ?").bind(reversed),
+      );
+    }
+    await env.DB.batch(statements);
     return { id: stored.id, status };
   }
 
-  const verified = stored.sender_verified === 1;
   // Stored in UTC so that dates sort and compare correctly as text.
   const occurredAt = new Date(parsed.occurredAt ?? stored.received_at).toISOString();
   const { counts, category, payment, month, replaces } = await classify(env, notice.userId, parsed, occurredAt);
